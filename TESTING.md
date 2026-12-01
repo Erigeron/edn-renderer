@@ -18,6 +18,8 @@ Practical rule:
 
 ## Latest Verified Run
 
+2026-12-01：Calcit / procs 0.53.0 本地候选，389 个定义、完整 strict、8 项 Calcit 测试、频道缓存与存档模型恢复回归及构建通过。隔离回环 Relay 使用合成频道执行混合布局与 MathML 的四阶段快照验收，浏览器显示 MathML 且无页面异常。本轮未验证 Library 持久化操作或真实用户数据。
+
 2026-11-01：本地官方 Calcit / procs **0.32.1**，正常 strict Caps 安装 Alerts **0.11.0**、Reel **0.7.0**、UI **0.9.0**、Respo **0.17.1**、JS FFI **0.2.9**；不是本地候选模块图。
 
 - 323/323 all-defs、112/112 公开定义、完整 strict diagnostics 为空、deprecated-call 0，JS/Vite 构建、immutable、toolchain 与原频道缓存/名义 hydration/workspace 回归通过；无断言或类型门禁豁免。Vite 原大 chunk 提示保留。

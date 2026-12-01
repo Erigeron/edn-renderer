@@ -204,7 +204,7 @@
                 renderer $ decode-map-as
                   field-or store :renderer $ {}
                   Map Tag Dynamic
-                drawer-open? $ .unwrap-or
+                drawer-open? $ app.field/truthy-value? $ .unwrap-or
                   get-in states $ [] :drawer :data :show?
                   , false
                 selected-channel $ decode-map-as
@@ -254,7 +254,7 @@
                             {} $ :style $ {} (:display |flex) (:align-items |center) (:gap 8) (:flex-wrap |wrap)
                             div
                               {} $ :style $ {} (:font-size 15) (:font-weight |700) (:color |#1f2933)
-                              <> $ if (= drawer-view |library) |Library |History
+                              <> $ if (&= drawer-view |library) |Library |History
                             div
                               {} $ :style $ {} (:padding "|2px 8px") (:border-radius 999) (:background-color |#ffffff) (:border "|1px solid #d7d7cf") (:font-size 11) (:color |#4b5563)
                               <> $ str "|Messages: " $ .len history
@@ -275,8 +275,8 @@
                             {} $ :style $ {} (:width 290) (:max-width |100%) (:display |flex) (:flex-direction |column) (:gap 8)
                             div
                               {} $ :style $ {} (:font-size 12) (:font-weight |600) (:color |#4b5563)
-                              <> $ if (= drawer-view |library) "|Library Items" |Messages
-                            if (= drawer-view |library)
+                              <> $ if (&= drawer-view |library) "|Library Items" |Messages
+                            if (&= drawer-view |library)
                               div
                                 {} $ :style $ {} (:display |flex) (:flex-direction |column) (:gap 6) (:max-height "|calc(100vh - 180px)") (:overflow |auto)
                                 match workspace-entry
@@ -354,7 +354,9 @@
                                             :display |flex
                                             :flex-direction |column
                                             :gap 4
-                                            :opacity $ if (field-or item :matched? false) |1 |0.72
+                                            :opacity $ if
+                                              app.field/truthy-value? $ field-or item :matched? false
+                                              , |1 |0.72
                                           :on-click $ fn (e d!)
                                             d! $ :: :select-history item
                                         div
@@ -371,7 +373,7 @@
                             div
                               {} $ :style $ {} (:font-size 12) (:font-weight |600) (:color |#4b5563)
                               <> |Detail
-                            if (= drawer-view |library)
+                            if (&= drawer-view |library)
                               match selected-storage
                                 (:some item)
                                   div
@@ -420,7 +422,8 @@
                                       div
                                         {} $ :style $ {} (:padding "|3px 8px") (:border-radius 999) (:background-color |#ffffff) (:border "|1px solid #d7d7cf") (:font-size 11) (:color |#4b5563)
                                         <> $ str "|Request: " $ field-or item :request-id |-
-                                    if (field-or item :matched? false)
+                                    if
+                                      app.field/truthy-value? $ field-or item :matched? false
                                       div $ {}
                                       div
                                         {} $ :style $ {} (:padding "|8px 10px") (:border-radius 12) (:background-color |#f4f4f1) (:border "|1px solid #deded8") (:font-size 12) (:line-height |1.6) (:color |#6b7280)
@@ -565,7 +568,8 @@
           :schema $ quote $ Fn (Map Tag Dynamic)
             Fn reel.typed/Control (-> Unit) (:features :io :state)
             -> respo.schema/Component
-            :features :js-ffi :state
+            :features :io :js-ffi :state
+            :open :decode
         'comp-layout-node $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defcomp comp-layout-node (node)
             match node
@@ -729,8 +733,8 @@
             let
                 target $ js-cast el 'MathElementHost
               match action
-                :mount $ render-mathml-on target (decode-map-as expr app.comp.container/MathExpr) (decode-map-as display 'String)
-                :update $ render-mathml-on target (decode-map-as expr app.comp.container/MathExpr) (decode-map-as display 'String)
+                :mount $ render-mathml-on target expr $ decode-map-as display 'String
+                :update $ render-mathml-on target expr $ decode-map-as display 'String
                 :unmount $ do (js-set target :inner-html |) &unit
                 _ &unit
           :examples $ []
@@ -793,6 +797,7 @@
           :schema $ quote $ Fn T String
             -> $ List LayoutNode
             :generics T
+            :open :decode
         'parse-layout-node $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn parse-layout-node (node path)
             if (map? node)
@@ -866,7 +871,7 @@
                         let
                             title $ field-or node :title |
                           if
-                            or (nil? title) (= title |)
+                            or (nil? title) (&= title |)
                             , None $ Some $ str title
                         map series $ fn (item)
                           if (map? item)
@@ -895,7 +900,7 @@
                   raise $ str path "| is missing string field :type"
               raise $ str path "| expected a map node"
           :examples $ []
-          :schema $ quote $ Fn T String (-> LayoutNode) (:generics T)
+          :schema $ quote $ Fn T String (-> LayoutNode) (:generics T) (:open :decode)
         'present-option $ %{} 'CodeEntry
           :doc "|Read a store slot that may hold nil as an Option, so typed decoding happens on `Option :some` only."
           :code $ quote $ defn present-option (value)
@@ -904,6 +909,7 @@
           :schema $ quote $ Fn T
             -> $ Option T
             :generics T
+            :open :decode
         'render-echarts-on! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn render-echarts-on! (el option)
             let
@@ -989,7 +995,7 @@
             if (string? child) child $ if (number? child) child $ if (list? child) (validate-mathml-expr child path)
               raise $ str path "| invalid MathML child, expected string, number, or list"
           :examples $ []
-          :schema $ quote $ Fn T String (-> MathChild) (:generics T)
+          :schema $ quote $ Fn T String (-> MathChild) (:generics T) (:open :decode)
         'validate-mathml-expr $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn validate-mathml-expr (expr path)
             if (list? expr)
@@ -1006,7 +1012,7 @@
                   raise $ str path "| math expression should not be empty"
               raise $ str path "| math node requires list field :expr"
           :examples $ []
-          :schema $ quote $ Fn T String (-> MathExpr) (:generics T)
+          :schema $ quote $ Fn T String (-> MathExpr) (:generics T) (:open :decode)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.comp.container
           :require (respo-ui.css :as css)
@@ -1311,6 +1317,7 @@
           :examples $ []
           :schema $ quote $ Fn Dynamic Tag
             -> $ Option Dynamic
+            :open :decode
           :tests $ [] $ %{} 'TestEntry (:name |folds-nil-into-none)
             :code $ quote $ let
                 m $ {} (:a 1) (:b nil) (:c false)
@@ -1341,10 +1348,13 @@
           :doc "|Read a map field with `or` semantics: a missing key, nil or false gives fallback."
           :code $ quote $ defn field-or (m k fallback)
             match (get m k)
-              (:some v) (or v fallback)
+              (:some v)
+                if
+                  or (nil? v) (identical? v false)
+                  , fallback v
               (:none) fallback
           :examples $ []
-          :schema $ quote $ Fn Dynamic Tag Fallback (-> Dynamic) (:generics Fallback)
+          :schema $ quote $ Fn Dynamic Tag Fallback (-> Dynamic) (:generics Fallback) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |falls-back-like-or)
             :code $ quote $ let
                 m $ {} (:a |x) (:b nil) (:c false)
@@ -1373,6 +1383,11 @@
                 {} $ :b 2
                 put-field m :a None
             :tags $ #{} :unit
+        'truthy-value? $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn truthy-value? (value)
+            not $ or (nil? value) (identical? value false)
+          :examples $ []
+          :schema $ quote $ Fn T (-> Bool) (:generics T) (:open :decode)
       :ns $ %{} 'NsEntry
         :doc "|Helpers for reading optional fields of open maps (store slots, relay frames, layout DSL) without turning an Option back into nil."
         :code $ quote $ ns app.field
@@ -1485,6 +1500,7 @@
           :schema $ quote $ Fn Input
             -> $ List String
             :generics Input
+            :open :decode
         'dispatch! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn dispatch! (op)
             when config/dev? $ js/console.log |Dispatch: op
@@ -1835,7 +1851,8 @@
                 and (.some? pending)
                   = (Some request-id)
                     field (.unwrap pending) :request-id
-                if (field-or frame :ok false)
+                if
+                  app.field/truthy-value? $ field-or frame :ok false
                   try
                     let
                         payload $ decode-map-as
@@ -1875,7 +1892,7 @@
                   dispatch! $ :: :storage-failed request-id $ field-or frame :error "|Storage request failed"
             , &unit
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn (Map Tag Dynamic) (-> Unit) (:features :js-ffi :state) (:open :decode)
         'internal-storage-channel $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def internal-storage-channel |__relay_store__
           :examples $ []
@@ -1896,6 +1913,7 @@
           :examples $ []
           :schema $ quote $ Fn (Map Tag Dynamic) (List Number)
             -> $ Map Tag Dynamic
+            :open :decode
         'layout-path-display $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn layout-path-display (path)
             if (empty? path) |root $ layout-path-display-iter path |
@@ -1971,6 +1989,7 @@
           :schema $ quote $ Fn Input
             -> $ Option $ List Number
             :generics Input
+            :open :decode
         'normalize-layout-path-items $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn normalize-layout-path-items (items)
             .foldl items
@@ -2021,6 +2040,7 @@
           :schema $ quote $ Fn Input
             -> $ List String
             :generics Input
+            :open :decode
           :tests $ [] $ %{} 'TestEntry (:name |keeps-text-and-tag-topics-in-order)
             :code $ quote $ do
               assert= ([] |layout |storage)
@@ -2145,7 +2165,7 @@
                     _ $ RendererRequest :invalid
                 RendererRequest :invalid
           :examples $ []
-          :schema $ quote $ Fn Input (-> RendererRequest) (:generics Input)
+          :schema $ quote $ Fn Input (-> RendererRequest) (:generics Input) (:open :decode)
         'persist-storage! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn persist-storage! ()
             println "|Saved at" $ :iso $ host/date-now-snapshot
@@ -2209,7 +2229,7 @@
             :tags $ #{} :relay-ack
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! ()
-            if (nil? build-errors)
+            if (js-nullish? build-errors)
               do (remove-watch! *reel :changes) (clear-cache!)
                 add-watch! *reel :changes $ fn (reel prev) (render-app!)
                 reset! *reel $ decode-map-as (refresh-reel @*reel schema/store updater) (Map Tag Dynamic)
@@ -2247,6 +2267,7 @@
           :examples $ []
           :schema $ quote $ Fn (Map Tag Dynamic) (List Number) (Map Tag Dynamic)
             -> $ Map Tag Dynamic
+            :open :decode
         'request-storage-list! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn request-storage-list! (ws)
             match (selected-relay-channel)
@@ -2318,6 +2339,7 @@
           :schema $ quote $ Fn
             -> $ Option String
             :features :state
+            :open :decode
         'send-genui-ack! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn send-genui-ack! (ws request-id outcome)
             send-relay-frame! ws $ relay-ack-frame request-id outcome
@@ -2390,6 +2412,7 @@
           :examples $ []
           :schema $ quote $ Fn (Map Tag Dynamic) (List Number)
             -> $ Map Tag Dynamic
+            :open :decode
         'sync-selected-channel! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn sync-selected-channel! (ws)
             let
@@ -2673,6 +2696,7 @@
           :examples $ []
           :schema $ quote $ Fn (Map Tag Dynamic) Dynamic String Number
             -> $ Map Tag Dynamic
+            :open :decode
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.updater
           :require
