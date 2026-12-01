@@ -47,9 +47,9 @@ Published bootstrap page:
 If Vite fails because `rolldown` native bindings are missing, run `yarn install`
 again so the unplugged package is materialized on disk.
 
-### 0.44.0 升级与部署
+### 0.53.0 升级与部署
 
-CLI 与 `@calcit/procs` 配对使用正式 **0.44.0**，模块固定已发布 Alerts **0.14.11**、Reel **0.11.7**、UI **0.16.3**、Respo **0.19.16** 和 JS FFI **0.2.23**。 Reel 面板和快捷键使用独立的具名控制回调，适配原有 Reel 调试事件。事件类型别名使用 `deftype`，Respo 类型槽继续绑定独立的匿名事件代表值，保留旧事件兼容。升级后重新安装完整依赖图、构建前端并刷新。 图表配置在送入 ECharts 前由递归 union 校验。既有布局 DSL、图表参数与显示方式沿用。
+CLI 与 `@calcit/procs` 配对使用正式 **0.53.0**，模块固定已发布 Alerts **0.14.17**、Reel **0.11.16**、UI **0.16.11**、Respo **0.20.5** 和 JS FFI **0.2.31**。 Reel 面板和快捷键使用独立的具名控制回调，适配原有 Reel 调试事件。事件类型别名使用 `deftype`，Respo 类型槽继续绑定独立的匿名事件代表值，保留旧事件兼容。升级后重新安装完整依赖图、构建前端并刷新。 图表配置在送入 ECharts 前由递归 union 校验。既有布局 DSL、图表参数与显示方式沿用。
 History、Library 和 Tips 接收 Respo 的具名事件。可选字段写入保留载荷类型，继续兼容开放的布局和消息 Map。
 
 relay 仍接收原布局 DSL，存档与报告存储路径沿用原合同。MathML 列表经校验后构建内部 `MathExpr`，每个子节点用 `MathChild = String | Number | MathExpr` 表达。History、Library、Help 回调的 dispatcher 使用 `AnyEnum`，页面报错仍通过 `hud!` 显示。 Relay 布局路径继续接受原数字、字符串、Tag 与混合列表。路径解码后使用 `LayoutPath` / `PathSegment` union，空路径和非法路径沿用现有响应。
@@ -66,7 +66,7 @@ relay 仍接收原布局 DSL，存档与报告存储路径沿用原合同。Math
 VITE_BASE_URL=https://cos-sh.tiye.me/Erigeron/edn-renderer/ yarn build
 ```
 
-前端 COS 仅上传 `dist/`，使用 `cos-upload-action@v1.2.0` 的 `public-base-url` 内置逐文件公开校验，不增加上传探针。需要原 `COS_BUCKET`、`COS_SECRET_ID`、`COS_SECRET_KEY` 和 `rsync_private_key`，服务器路径不变。PR 只检查、构建并保存相对资源 artifact，不上传 COS；生产使用原绝对 CDN 路径。
+前端 COS 仅上传 `dist/`，使用 `cos-upload-action@v1.3.0` 的 `public-base-url` 内置逐文件公开校验，不增加上传探针。需要原 `COS_BUCKET`、`COS_SECRET_ID`、`COS_SECRET_KEY` 和 `rsync_private_key`，服务器路径不变。PR 只检查、构建并保存相对资源 artifact，不上传 COS；生产使用原绝对 CDN 路径。
 
 生产任务串行排队，上传前检查 main HEAD，跳过过期任务；通过后依次完成 COS 与原服务器同步，不中途取消。两个目标不保证原子发布，失败时按原流程排查。迁移本身不合并或部署业务应用，也不更新 relay 服务。
 
