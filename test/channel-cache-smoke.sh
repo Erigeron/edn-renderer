@@ -135,16 +135,24 @@ console.log('Mermaid optional binding passed')
 for (const missing of [null, undefined]) {
   assert.equal(core.to_js_data(echarts_instance_option(missing))[0], 'none')
 }
-const testChart = echarts.init(null, null, { renderer: 'svg', ssr: true, width: 200, height: 100 })
-const chartHost = { getAttribute: () => testChart.id }
+const canvasContext = new Proxy({ measureText: (text) => ({ width: String(text).length * 8 }), canvas: null }, {
+  get: (target, key) => key in target ? target[key] : () => {},
+  set: (target, key, value) => { target[key] = value; return true },
+})
+const chartHost = { nodeName: 'CANVAS', width: 320, height: 200, clientWidth: 320, clientHeight: 200, style: {}, getContext: () => canvasContext }
+canvasContext.canvas = chartHost
+let testChart
 try {
+  render_echarts_on_$x_(chartHost, core._$n__$M_())
+  testChart = echarts.getInstanceByDom(chartHost)
+  assert.ok(testChart)
   render_echarts_on_$x_(chartHost, core._$n__$M_())
   assert.equal(echarts.getInstanceByDom(chartHost), testChart)
   dispose_echarts_on_$x_(chartHost)
   assert.equal(testChart.isDisposed(), true)
   assert.doesNotThrow(() => dispose_echarts_on_$x_({ getAttribute: () => null }))
 } finally {
-  if (!testChart.isDisposed()) testChart.dispose()
+  if (testChart && !testChart.isDisposed()) testChart.dispose()
 }
-console.log('ECharts instance reuse and disposal passed')
+console.log('ECharts instance creation, reuse and disposal passed')
 EOF
