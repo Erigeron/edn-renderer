@@ -8,8 +8,10 @@ cd "$ROOT_DIR"
 node - <<'EOF'
 import * as core from './js-out/calcit.core.mjs'
 import assert from 'node:assert/strict'
+import mermaid from 'mermaid'
+import * as echarts from 'echarts'
 import { cache_renderer_channel_state, restore_renderer_channel_state, updater } from './js-out/app.updater.mjs'
-import { build_echarts_option, validate_layout } from './js-out/app.comp.container.mjs'
+import { build_echarts_option, validate_layout, build_mermaid_render_payload, render_mermaid_on, echarts_instance_option, render_echarts_on_$x_, dispose_echarts_on_$x_ } from './js-out/app.comp.container.mjs'
 import { store } from './js-out/app.schema.mjs'
 
 const tags = core.init_tags(['renderer', 'layout-id', 'workspace-entry', 'channel-cache'])
@@ -103,4 +105,54 @@ for (const chartType of ['bar', 'line', 'scatter']) {
 }
 
 console.log('persisted layout, channel and workspace nominal restoration passed')
+
+// Mermaid permits bindFunctions to be absent; when present it must receive the output node.
+const originalRender = mermaid.render
+const originalInitialize = mermaid.initialize
+const mermaidOutput = { innerHTML: '' }
+const mermaidRoot = { querySelector: () => mermaidOutput }
+let bindings = 0
+try {
+  mermaid.initialize = () => {}
+  for (const [source, result] of [
+    ['missing-binding', Object.freeze({ svg: '<svg/>' })],
+    ['undefined-binding', Object.freeze({ svg: '<svg/>', bindFunctions: undefined })],
+    ['present-binding', Object.freeze({ svg: '<svg/>', bindFunctions: (el) => { assert.equal(el, mermaidOutput); bindings++ } })],
+  ]) {
+    mermaidOutput.innerHTML = ''
+    mermaid.render = async () => result
+    await render_mermaid_on(mermaidRoot, build_mermaid_render_payload(source))
+    assert.equal(mermaidOutput.innerHTML, '<svg/>')
+  }
+  assert.equal(bindings, 1)
+} finally {
+  mermaid.render = originalRender
+  mermaid.initialize = originalInitialize
+}
+console.log('Mermaid optional binding passed')
+
+// The host lookup may return null or undefined; an existing chart must be reused and disposed.
+for (const missing of [null, undefined]) {
+  assert.equal(core.to_js_data(echarts_instance_option(missing))[0], 'none')
+}
+const canvasContext = new Proxy({ measureText: (text) => ({ width: String(text).length * 8 }), canvas: null }, {
+  get: (target, key) => key in target ? target[key] : () => {},
+  set: (target, key, value) => { target[key] = value; return true },
+})
+const chartHost = { nodeName: 'CANVAS', width: 320, height: 200, clientWidth: 320, clientHeight: 200, style: {}, getContext: () => canvasContext }
+canvasContext.canvas = chartHost
+let testChart
+try {
+  render_echarts_on_$x_(chartHost, core._$n__$M_())
+  testChart = echarts.getInstanceByDom(chartHost)
+  assert.ok(testChart)
+  render_echarts_on_$x_(chartHost, core._$n__$M_())
+  assert.equal(echarts.getInstanceByDom(chartHost), testChart)
+  dispose_echarts_on_$x_(chartHost)
+  assert.equal(testChart.isDisposed(), true)
+  assert.doesNotThrow(() => dispose_echarts_on_$x_({ getAttribute: () => null }))
+} finally {
+  if (testChart && !testChart.isDisposed()) testChart.dispose()
+}
+console.log('ECharts instance creation, reuse and disposal passed')
 EOF

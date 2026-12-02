@@ -100,6 +100,11 @@
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :names $ {} $ :bind-functions |bindFunctions
           :schema $ quote Trait
+        'MermaidSvgHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait MermaidSvgHost (:svg 'String)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
         'append-mathml-child! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn append-mathml-child! (el child path)
             match child
@@ -708,15 +713,21 @@
           :schema $ quote $ Fn String (-> respo.schema/Component) (:features :js-ffi :state)
         'dispose-echarts-on! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn dispose-echarts-on! (el)
-            let
-                existing $ unsafe-coerce (echarts-lib/getInstanceByDom el) (JsNullish JsObject)
-              if (js-present? existing)
-                let
-                    chart $ js-cast existing 'EChartHost
-                  chart .dispose!
-                , &unit
+            match
+              echarts-instance-option $ echarts-lib/getInstanceByDom el
+              (:none) &unit
+              (:some chart) (chart .dispose!)
           :examples $ []
           :schema $ quote $ Fn browser/DomElementHost (-> Unit) (:features :js-ffi)
+        'echarts-instance-option $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn echarts-instance-option (value)
+            if (js-nullish? value) None $ Some $ js-cast value 'EChartHost
+          :examples $ []
+          :schema $ quote $ Fn T
+            -> $ Option EChartHost
+            :generics T
+            :features :js-ffi
+            :open :decode
         'effect-echarts $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defeffect effect-echarts (option) (action el at?)
             let
@@ -913,9 +924,11 @@
         'render-echarts-on! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn render-echarts-on! (el option)
             let
-                existing $ unsafe-coerce (echarts-lib/getInstanceByDom el) (JsNullish JsObject)
-                chart $ if (js-present? existing) (js-cast existing 'EChartHost)
-                  js-cast (echarts-lib/init el) 'EChartHost
+                chart $ match
+                  echarts-instance-option $ echarts-lib/getInstanceByDom el
+                  (:none)
+                    js-cast (echarts-lib/init el) 'EChartHost
+                  (:some existing) existing
                 plain-option $ contract/expect-object |render-echarts-on! $ to-js-data option
               chart .set-option! plain-option true
           :examples $ []
@@ -946,15 +959,20 @@
                       try
                         let
                             api $ js-cast mermaid-lib 'MermaidHost
-                            result $ unsafe-coerce
+                            result $ js-cast
                               js-await $ api .render graph-id source
-                              , MermaidResultHost
-                            svg $ result :svg
+                              , 'MermaidSvgHost
+                            svg $ contract/expect-string |Mermaid.svg $ result :svg
                           browser/element-set-inner-html! output svg
-                          match
-                            js-nullish->option $ result :bind-functions
-                            (:none) &unit
-                            (:some bind-fns) (bind-fns output)
+                          if
+                            contract/expect-bool |Mermaid.bindFunctions? $ js/Reflect.has result |bindFunctions
+                            match
+                              js-nullish->option $
+                                js-cast result 'MermaidResultHost
+                                , :bind-functions
+                              (:none) &unit
+                              (:some bind-fns) (bind-fns output)
+                            , &unit
                           reset! *rendered-svgs $ assoc @*rendered-svgs source $ MermaidCache :ready svg
                           , &unit
                         fn (error)
