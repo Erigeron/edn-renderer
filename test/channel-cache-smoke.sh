@@ -8,8 +8,9 @@ cd "$ROOT_DIR"
 node - <<'EOF'
 import * as core from './js-out/calcit.core.mjs'
 import assert from 'node:assert/strict'
+import mermaid from 'mermaid'
 import { cache_renderer_channel_state, restore_renderer_channel_state, updater } from './js-out/app.updater.mjs'
-import { build_echarts_option, validate_layout } from './js-out/app.comp.container.mjs'
+import { build_echarts_option, validate_layout, build_mermaid_render_payload, render_mermaid_on } from './js-out/app.comp.container.mjs'
 import { store } from './js-out/app.schema.mjs'
 
 const tags = core.init_tags(['renderer', 'layout-id', 'workspace-entry', 'channel-cache'])
@@ -103,4 +104,29 @@ for (const chartType of ['bar', 'line', 'scatter']) {
 }
 
 console.log('persisted layout, channel and workspace nominal restoration passed')
+
+// Mermaid permits bindFunctions to be absent; when present it must receive the output node.
+const originalRender = mermaid.render
+const originalInitialize = mermaid.initialize
+const mermaidOutput = { innerHTML: '' }
+const mermaidRoot = { querySelector: () => mermaidOutput }
+let bindings = 0
+try {
+  mermaid.initialize = () => {}
+  for (const [source, result] of [
+    ['missing-binding', Object.freeze({ svg: '<svg/>' })],
+    ['undefined-binding', Object.freeze({ svg: '<svg/>', bindFunctions: undefined })],
+    ['present-binding', Object.freeze({ svg: '<svg/>', bindFunctions: (el) => { assert.equal(el, mermaidOutput); bindings++ } })],
+  ]) {
+    mermaidOutput.innerHTML = ''
+    mermaid.render = async () => result
+    await render_mermaid_on(mermaidRoot, build_mermaid_render_payload(source))
+    assert.equal(mermaidOutput.innerHTML, '<svg/>')
+  }
+  assert.equal(bindings, 1)
+} finally {
+  mermaid.render = originalRender
+  mermaid.initialize = originalInitialize
+}
+console.log('Mermaid optional binding passed')
 EOF

@@ -100,6 +100,11 @@
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :names $ {} $ :bind-functions |bindFunctions
           :schema $ quote Trait
+        'MermaidSvgHost $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ deftrait MermaidSvgHost (:svg 'String)
+          :examples $ []
+          :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
+          :schema $ quote Trait
         'append-mathml-child! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn append-mathml-child! (el child path)
             match child
@@ -946,15 +951,20 @@
                       try
                         let
                             api $ js-cast mermaid-lib 'MermaidHost
-                            result $ unsafe-coerce
+                            result $ js-cast
                               js-await $ api .render graph-id source
-                              , MermaidResultHost
-                            svg $ result :svg
+                              , 'MermaidSvgHost
+                            svg $ contract/expect-string |Mermaid.svg $ result :svg
                           browser/element-set-inner-html! output svg
-                          match
-                            js-nullish->option $ result :bind-functions
-                            (:none) &unit
-                            (:some bind-fns) (bind-fns output)
+                          if
+                            contract/expect-bool |Mermaid.bindFunctions? $ js/Reflect.has result |bindFunctions
+                            match
+                              js-nullish->option $
+                                js-cast result 'MermaidResultHost
+                                , :bind-functions
+                              (:none) &unit
+                              (:some bind-fns) (bind-fns output)
+                            , &unit
                           reset! *rendered-svgs $ assoc @*rendered-svgs source $ MermaidCache :ready svg
                           , &unit
                         fn (error)
