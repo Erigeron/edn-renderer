@@ -9,8 +9,9 @@ node - <<'EOF'
 import * as core from './js-out/calcit.core.mjs'
 import assert from 'node:assert/strict'
 import mermaid from 'mermaid'
+import * as echarts from 'echarts'
 import { cache_renderer_channel_state, restore_renderer_channel_state, updater } from './js-out/app.updater.mjs'
-import { build_echarts_option, validate_layout, build_mermaid_render_payload, render_mermaid_on } from './js-out/app.comp.container.mjs'
+import { build_echarts_option, validate_layout, build_mermaid_render_payload, render_mermaid_on, echarts_instance_option, render_echarts_on_$x_, dispose_echarts_on_$x_ } from './js-out/app.comp.container.mjs'
 import { store } from './js-out/app.schema.mjs'
 
 const tags = core.init_tags(['renderer', 'layout-id', 'workspace-entry', 'channel-cache'])
@@ -129,4 +130,21 @@ try {
   mermaid.initialize = originalInitialize
 }
 console.log('Mermaid optional binding passed')
+
+// The host lookup may return null or undefined; an existing chart must be reused and disposed.
+for (const missing of [null, undefined]) {
+  assert.equal(core.to_js_data(echarts_instance_option(missing))[0], 'none')
+}
+const testChart = echarts.init(null, null, { renderer: 'svg', ssr: true, width: 200, height: 100 })
+const chartHost = { getAttribute: () => testChart.id }
+try {
+  render_echarts_on_$x_(chartHost, core._$n__$M_())
+  assert.equal(echarts.getInstanceByDom(chartHost), testChart)
+  dispose_echarts_on_$x_(chartHost)
+  assert.equal(testChart.isDisposed(), true)
+  assert.doesNotThrow(() => dispose_echarts_on_$x_({ getAttribute: () => null }))
+} finally {
+  if (!testChart.isDisposed()) testChart.dispose()
+}
+console.log('ECharts instance reuse and disposal passed')
 EOF
