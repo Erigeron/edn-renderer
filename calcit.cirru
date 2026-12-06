@@ -746,7 +746,7 @@
               match action
                 :mount $ render-mathml-on target expr $ decode-map-as display 'String
                 :update $ render-mathml-on target expr $ decode-map-as display 'String
-                :unmount $ do (js-set target :inner-html |) &unit
+                :unmount $ do (calcit.js/js-set target :inner-html |) &unit
                 _ &unit
           :examples $ []
           :schema $ quote $ Fn MathExpr String (-> respo.schema/Effect) (:features :js-ffi)
@@ -929,7 +929,7 @@
                   (:none)
                     js-cast (echarts-lib/init el) 'EChartHost
                   (:some existing) existing
-                plain-option $ contract/expect-object |render-echarts-on! $ to-js-data option
+                plain-option $ contract/expect-object |render-echarts-on! $ calcit.js/to-js-data option
               chart .set-option! plain-option true
           :examples $ []
           :schema $ quote $ Fn browser/DomElementHost (Map Tag ChartOptionValue) (-> Unit) (:features :js-ffi)
@@ -937,7 +937,7 @@
           :code $ quote $ defn render-mathml-on (el expr display)
             let
                 root $ build-mathml-root expr display
-              js-set el :inner-html |
+              calcit.js/js-set el :inner-html |
               el .append-child! $ contract/expect-object |render-mathml-on root
               , &unit
           :examples $ []
@@ -960,7 +960,7 @@
                         let
                             api $ js-cast mermaid-lib 'MermaidHost
                             result $ js-cast
-                              js-await $ api .render graph-id source
+                              calcit.js/js-await $ api .render graph-id source
                               , 'MermaidSvgHost
                             svg $ contract/expect-string |Mermaid.svg $ result :svg
                           browser/element-set-inner-html! output svg
@@ -1948,7 +1948,7 @@
         'main! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn main! ()
             println "|Running mode:" $ if config/dev? |dev |release
-            if config/dev? $ load-console-formatter!
+            if config/dev? $ calcit.js/load-console-formatter!
             match
               browser/storage-get $ .unwrap $ get config/site :storage-key
               (:some raw)

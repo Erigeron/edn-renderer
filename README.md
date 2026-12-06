@@ -47,6 +47,10 @@ Published bootstrap page:
 If Vite fails because `rolldown` native bindings are missing, run `yarn install`
 again so the unplugged package is materialized on disk.
 
+### 0.61.0 升级与部署
+
+CLI 与 `@calcit/procs` 配对使用正式 **0.61.0**，升级后重新安装依赖、构建前端并刷新；既有布局 DSL、图表参数与显示方式沿用。
+
 ### 0.60.1 升级与部署
 
 CLI 与 `@calcit/procs` 配对使用正式 **0.60.1**，当前保留原正式依赖图，后续仍需在共享模块新版本发布后升级；模块固定已发布 Alerts **0.14.17**、Reel **0.11.16**、UI **0.16.11**、Respo **0.20.5** 和 JS FFI **0.2.31**。 Reel 面板和快捷键使用独立的具名控制回调，适配原有 Reel 调试事件。事件类型别名使用 `deftype`，Respo 类型槽继续绑定独立的匿名事件代表值，保留旧事件兼容。升级后重新安装完整依赖图、构建前端并刷新。 图表配置在送入 ECharts 前由递归 union 校验。既有布局 DSL、图表参数与显示方式沿用。
