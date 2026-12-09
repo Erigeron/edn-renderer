@@ -216,14 +216,18 @@
                   .and-then (get relay :selected-channel) present-option
                   Option String
                 channels $ match
-                  data-view $ field-or relay :channels $ []
-                  (:list items)
+                  try-decode-map-as
+                    field-or relay :channels $ []
+                    List Dynamic
+                  (:ok items)
                     decode-map-as items $ List String
-                  _ $ []
+                  (:err _) ([])
                 history $ match
-                  data-view $ field-or renderer :history $ []
-                  (:list items) items
-                  _ $ []
+                  try-decode-map-as
+                    field-or renderer :history $ []
+                    List Dynamic
+                  (:ok items) items
+                  (:err _) ([])
                 selected-history $ decode-map-as
                   .and-then (get renderer :selected-history) present-option
                   Option $ Map Tag Dynamic
@@ -232,9 +236,11 @@
                   .and-then (get renderer :storage-error) present-option
                   Option String
                 storage-entries $ match
-                  data-view $ field-or renderer :storage-entries $ []
-                  (:list items) items
-                  _ $ []
+                  try-decode-map-as
+                    field-or renderer :storage-entries $ []
+                    List Dynamic
+                  (:ok items) items
+                  (:err _) ([])
                 selected-storage $ decode-map-as
                   .and-then (get renderer :selected-storage) present-option
                   Option $ Map Tag Dynamic
@@ -2347,12 +2353,15 @@
         'selected-relay-channel $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn selected-relay-channel ()
             match
-              data-view $ .unwrap-or
+              nil->option $ .unwrap-or
                 get-in @*reel $ [] :store :relay :selected-channel
                 , nil
-              (:nil) None
-              (:string channel) (Some channel)
-              _ $ raise "|Renderer selected channel must be a string or nil"
+              (:none) None
+              (:some raw)
+                match (try-decode-map-as raw String)
+                  (:ok channel) (Some channel)
+                  (:err _)
+                    raise "|Renderer selected channel must be a string or nil"
           :examples $ []
           :schema $ quote $ Fn
             -> $ Option String
@@ -2617,9 +2626,11 @@
                   let
                       prev-renderer renderer
                       prev-history $ match
-                        data-view $ field-or prev-renderer :history $ []
-                        (:list history-items) history-items
-                        _ $ []
+                        try-decode-map-as
+                          field-or prev-renderer :history $ []
+                          List Dynamic
+                        (:ok history-items) history-items
+                        (:err _) ([])
                     -> prev-renderer
                       assoc :history $ append prev-history entry
                       assoc :selected-history entry
