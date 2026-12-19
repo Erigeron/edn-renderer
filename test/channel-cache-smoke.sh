@@ -7,30 +7,32 @@ ROOT_DIR=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT_DIR"
 node - <<'EOF'
 import * as core from './js-out/calcit.core.mjs'
+import * as rt from './js-out/$runtime.mjs'
 import assert from 'node:assert/strict'
 import mermaid from 'mermaid'
 import * as echarts from 'echarts'
 import { cache_renderer_channel_state, restore_renderer_channel_state, updater } from './js-out/app.updater.mjs'
 import { build_echarts_option, validate_layout, build_mermaid_render_payload, render_mermaid_on, echarts_instance_option, render_echarts_on_$x_, dispose_echarts_on_$x_ } from './js-out/app.comp.container.mjs'
-import { store } from './js-out/app.schema.mjs'
+import { store, DispatchOp } from './js-out/app.schema.mjs'
 
 const tags = core.init_tags(['renderer', 'layout-id', 'workspace-entry', 'channel-cache'])
 const read = (value, key) => core.option_$o_unwrap(core.get(value, key))
 const channel = core._PCT__$o__$o_(core.Option, core.newTag('some'), 'alpha')
+const parseEdn = (text) => rt.$parseCirruEdnRaw(text)
 
 let renderer = read(store, tags.renderer)
-renderer = core.assoc(renderer, tags['layout-id'], 'layout-a')
-renderer = core.assoc(renderer, tags['workspace-entry'], core.parse_cirru_edn('{} (:layout-id |layout-a)'))
+renderer = rt.$mapAssoc(renderer, tags['layout-id'], 'layout-a')
+renderer = rt.$mapAssoc(renderer, tags['workspace-entry'], parseEdn('{} (:layout-id |layout-a)'))
 
 renderer = cache_renderer_channel_state(renderer, channel)
-renderer = core.assoc(renderer, tags['layout-id'], null)
-renderer = core.assoc(renderer, tags['workspace-entry'], null)
+renderer = rt.$mapDissoc(renderer, tags['layout-id'])
+renderer = rt.$mapDissoc(renderer, tags['workspace-entry'])
 renderer = restore_renderer_channel_state(renderer, channel)
 
 const restoredLayoutId = read(renderer, tags['layout-id'])
 const restoredWorkspaceEntry = read(renderer, tags['workspace-entry'])
 const restoredWorkspaceLayoutId = read(restoredWorkspaceEntry, tags['layout-id'])
-const cachedChannels = core.keys(read(renderer, tags['channel-cache'])).len()
+const cachedChannels = read(renderer, tags['channel-cache']).size
 
 if (restoredLayoutId !== 'layout-a') {
   console.error('Expected layout-id to be restored for alpha, got:', restoredLayoutId)
@@ -52,56 +54,56 @@ console.log('channel cache smoke passed')
 // Real reload regression: EDN restores enum payloads but not their nominal prototype.
 // Rebuild the application model from the saved DSL, including channel/workspace restore.
 const stateTags = core.init_tags(['renderer', 'layout', 'layout-dsl', 'workspace-entry', 'layout-data'])
-const dsl = core.parse_cirru_edn(`{} (:type |column)
+const dsl = parseEdn(`{} (:type |column)
   :children $ []
     {} (:type |text) (:text "|031 persisted layout 🐈")
     {} (:type |chart) (:kind |pie) (:title |Revenue)
       :series $ [] ({} (:label |zero) (:value 0)) ({} (:label |loss) (:value -3))`)
 const layout = validate_layout(dsl)
 const entry = core._$n__$M_(stateTags['layout-dsl'], dsl, stateTags['layout-data'], layout)
-let persistedRenderer = core.assoc(read(store, stateTags.renderer), stateTags.layout, layout)
-persistedRenderer = core.assoc(persistedRenderer, stateTags['layout-dsl'], dsl)
-persistedRenderer = core.assoc(persistedRenderer, stateTags['workspace-entry'], entry)
+let persistedRenderer = rt.$mapAssoc(read(store, stateTags.renderer), stateTags.layout, layout)
+persistedRenderer = rt.$mapAssoc(persistedRenderer, stateTags['layout-dsl'], dsl)
+persistedRenderer = rt.$mapAssoc(persistedRenderer, stateTags['workspace-entry'], entry)
 persistedRenderer = cache_renderer_channel_state(persistedRenderer, channel)
-const serialized = core.format_cirru_edn(core.assoc(store, stateTags.renderer, persistedRenderer))
-const parsed = core.parse_cirru_edn(serialized)
-assert.equal(read(read(parsed, stateTags.renderer), stateTags.layout).enumPrototype, null)
-const hydrated = updater(store, core._$o__$o_(core.newTag('hydrate-storage'), parsed), 'synthetic-hydrate', 0)
+const serialized = core.format_cirru_edn(rt.$mapAssoc(store, stateTags.renderer, persistedRenderer))
+const parsed = parseEdn(serialized)
+assert.notEqual(read(read(parsed, stateTags.renderer), stateTags.layout).__enum, layout.__enum)
+const hydrated = updater(store, core._PCT__$o__$o_(DispatchOp, core.newTag('hydrate-storage'), parsed), 'synthetic-hydrate', 0)
 const hydratedRenderer = read(hydrated, stateTags.renderer)
-assert.equal(read(hydratedRenderer, stateTags.layout).enumPrototype, layout.enumPrototype)
+assert.equal(read(hydratedRenderer, stateTags.layout).__enum, layout.__enum)
 const restoredChannel = restore_renderer_channel_state(hydratedRenderer, channel)
-assert.equal(read(restoredChannel, stateTags.layout).enumPrototype, layout.enumPrototype)
-const workspace = updater(hydrated, core._$o__$o_(core.newTag('load-workspace-report')), 'synthetic-workspace', 0)
+assert.equal(read(restoredChannel, stateTags.layout).__enum, layout.__enum)
+const workspace = updater(hydrated, core._PCT__$o__$o_(DispatchOp, core.newTag('load-workspace-report')), 'synthetic-workspace', 0)
 const restoredLayout = read(read(workspace, stateTags.renderer), stateTags.layout)
-assert.equal(restoredLayout.enumPrototype, layout.enumPrototype)
-const [text, chart] = restoredLayout.extra[0].toArray()
-assert.equal(text.extra[0], '031 persisted layout 🐈')
-const [kind, title, points] = chart.extra
+assert.equal(restoredLayout.__enum, layout.__enum)
+const [text, chart] = restoredLayout.fields[0]
+assert.equal(text.fields[0], '031 persisted layout 🐈')
+const [kind, title, points] = chart.fields
 const options = build_echarts_option(points, kind, title)
-const series = read(options, core.newTag('series')).get(0)
+const series = read(options, core.newTag('series'))[0]
 assert.equal(read(series, core.newTag('type')), 'pie')
 assert.equal(read(read(options, core.newTag('title')), core.newTag('text')), 'Revenue')
 assert.deepEqual(
-  read(series, core.newTag('data')).toArray().map(point =>
+  read(series, core.newTag('data')).map(point =>
     [read(point, core.newTag('name')), read(point, core.newTag('value'))]),
   [['zero', 0], ['loss', -3]],
 )
 
-const fallback = validate_layout(core.parse_cirru_edn('{} (:type |chart) (:kind |unknown) (:title |) (:series ([]))'))
-const [fallbackKind, fallbackTitle, fallbackPoints] = fallback.extra
+const fallback = validate_layout(parseEdn('{} (:type |chart) (:kind |unknown) (:title |) (:series ([]))'))
+const [fallbackKind, fallbackTitle, fallbackPoints] = fallback.fields
 const fallbackOptions = build_echarts_option(fallbackPoints, fallbackKind, fallbackTitle)
-assert.equal(read(read(fallbackOptions, core.newTag('series')).get(0), core.newTag('type')), 'bar')
-assert.equal(core._$n_map_$o_contains_$q_(fallbackOptions, core.newTag('title')), false)
+assert.equal(read(read(fallbackOptions, core.newTag('series'))[0], core.newTag('type')), 'bar')
+assert.equal(rt.$mapHas(fallbackOptions, core.newTag('title')), false)
 
 for (const chartType of ['bar', 'line', 'scatter']) {
-  const axisChart = validate_layout(core.parse_cirru_edn(`{} (:type |chart) (:kind |${chartType})
+  const axisChart = validate_layout(parseEdn(`{} (:type |chart) (:kind |${chartType})
   :series $ [] ({} (:label |zero) (:value 0)) ({} (:label |loss) (:value -3))`))
-  const [kind, title, points] = axisChart.extra
+  const [kind, title, points] = axisChart.fields
   const options = build_echarts_option(points, kind, title)
-  const series = read(options, core.newTag('series')).get(0)
+  const series = read(options, core.newTag('series'))[0]
   assert.equal(read(series, core.newTag('type')), chartType)
-  assert.deepEqual(read(series, core.newTag('data')).toArray(), [0, -3])
-  assert.deepEqual(read(read(options, core.newTag('xAxis')), core.newTag('data')).toArray(), ['zero', 'loss'])
+  assert.deepEqual(read(series, core.newTag('data')), [0, -3])
+  assert.deepEqual(read(read(options, core.newTag('xAxis')), core.newTag('data')), ['zero', 'loss'])
 }
 
 console.log('persisted layout, channel and workspace nominal restoration passed')
@@ -133,7 +135,7 @@ console.log('Mermaid optional binding passed')
 
 // The host lookup may return null or undefined; an existing chart must be reused and disposed.
 for (const missing of [null, undefined]) {
-  assert.equal(core.to_js_data(echarts_instance_option(missing))[0], 'none')
+  assert.equal(echarts_instance_option(missing).tag, 'none')
 }
 const canvasContext = new Proxy({ measureText: (text) => ({ width: String(text).length * 8 }), canvas: null }, {
   get: (target, key) => key in target ? target[key] : () => {},

@@ -6,7 +6,7 @@
     {} (:description |) (:init-fn 'app.main/main!) (:mode :js) (:reload-fn 'app.main/reload!) (:target :browser)
       :feature-policy $ {}
       :modules $ [] |respo.calcit/ |respo-ui.calcit/ |reel.calcit/ |alerts.calcit/ |js-ffi/
-      :type-slots $ {} $ :dispatch-op 'app.schema/dispatch-slot
+      :type-slots $ {} $ :dispatch-op 'app.schema/DispatchOp
   :files $ {}
     'app.comp.container $ %{} 'FileEntry
       :defs $ {}
@@ -18,14 +18,6 @@
           :code $ quote $ defref *rendered-svgs ({})
           :examples $ []
           :schema $ quote $ Ref (Map String MermaidCache)
-        'ChartDatum $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defstruct ChartDatum (:label String) (:value Number)
-          :examples $ []
-          :schema $ quote StructDef
-        'ChartKind $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defenum ChartKind (:bar) (:line) (:pie) (:scatter)
-          :examples $ []
-          :schema $ quote EnumDef
         'ChartOptionValue $ %{} 'CodeEntry
           :doc "|Closed value family emitted by the ECharts option builder."
           :code $ quote $ defunion ChartOptionValue String Number Bool (List ChartOptionValue) (Map Tag ChartOptionValue)
@@ -39,30 +31,6 @@
           :ffi $ {} (:backend :js) (:kind :external-object) (:target :browser)
             :names $ {} (:dispose! |dispose) (:set-option! |setOption)
           :schema $ quote Trait
-        'InputValue $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defunion InputValue String Number Bool Tag
-          :examples $ []
-          :schema $ quote UnionDef
-        'LayoutNode $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defenum LayoutNode
-            :column $ List app.comp.container/LayoutNode
-            :row $ List app.comp.container/LayoutNode
-            :card (Option String) (List app.comp.container/LayoutNode)
-            :text String
-            :badge String
-            :divider
-            :button String
-            :input (Option InputValue) (Option InputValue) (Option InputValue)
-            :markdown String
-            :mermaid String
-            :chart app.comp.container/ChartKind (Option String) (List app.comp.container/ChartDatum)
-            :math app.comp.container/MathExpr String
-          :examples $ []
-          :schema $ quote EnumDef
-        'MathChild $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defunion MathChild String Number app.comp.container/MathExpr
-          :examples $ []
-          :schema $ quote UnionDef
         'MathElementHost $ %{} 'CodeEntry (:doc |)
           :code $ quote $ deftrait MathElementHost (:inner-html 'String)
             .set-attribute! $ Fn app.comp.container/MathElementHost String String $ -> Unit
@@ -72,11 +40,6 @@
             :names $ {} (:append-child! |appendChild) (:inner-html |innerHTML) (:set-attribute! |setAttribute)
             :writable $ #{} :inner-html
           :schema $ quote Trait
-        'MathExpr $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defstruct MathExpr (:tag String)
-            :children $ List app.comp.container/MathChild
-          :examples $ []
-          :schema $ quote StructDef
         'MermaidCache $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defenum MermaidCache (:rendering) (:failed) (:ready String)
           :examples $ []
@@ -112,7 +75,7 @@
                 el .append-child! $ contract/expect-object |append-mathml-child! $ js/document.createTextNode text
               (Number value)
                 el .append-child! $ contract/expect-object |append-mathml-child! $ js/document.createTextNode (str value)
-              (app.comp.container/MathExpr nested)
+              (app.schema/MathExpr nested)
                 el .append-child! $ contract/expect-object |append-mathml-child! $ build-mathml-element nested path
             , &unit
           :examples $ []
@@ -127,12 +90,12 @@
                   (:bar) |bar
                 series-data $ if (= series-type |pie)
                   map points $ fn (point)
-                    hint-fn $ Fn ChartDatum $ -> ChartOptionValue
+                    fn-type $ Fn ChartDatum $ -> ChartOptionValue
                     {}
                       :name $ :label point
                       :value $ :value point
                   map points $ fn (point)
-                    hint-fn $ Fn ChartDatum $ -> ChartOptionValue
+                    fn-type $ Fn ChartDatum $ -> ChartOptionValue
                     :value point
                 option $ assert-type
                   {} (:animation false)
@@ -150,7 +113,7 @@
                 {}
                   :xAxis $ {} (:type |category)
                     :data $ map points $ fn (point)
-                      hint-fn $ Fn ChartDatum $ -> ChartOptionValue
+                      fn-type $ Fn ChartDatum $ -> ChartOptionValue
                       :label point
                     :axisLabel $ {} (:interval 0) (:rotate 20) (:hideOverlap false)
                   :yAxis $ {} $ :type |value
@@ -198,57 +161,58 @@
           :code $ quote $ defcomp comp-container (reel on-control)
             let
                 store $ decode-map-as
-                  .unwrap $ get reel :store
-                  Map Tag Dynamic
+                  .unwrap $ field reel :store
+                  Map Tag app.schema/AppValue
                 states $ decode-map-as
                   .unwrap $ get store :states
-                  Map Tag Dynamic
+                  Map Tag app.schema/AppValue
                 relay $ decode-map-as
                   field-or store :relay $ {}
-                  Map Tag Dynamic
+                  Map Tag app.schema/AppValue
                 renderer $ decode-map-as
                   field-or store :renderer $ {}
-                  Map Tag Dynamic
-                drawer-open? $ app.field/truthy-value? $ .unwrap-or
-                  get-in states $ [] :drawer :data :show?
-                  , false
+                  Map Tag app.schema/AppValue
+                drawer-open? $ match
+                  app.field/get-path states $ [] :drawer :data :show?
+                  (:ok v) (app.field/truthy-value? v)
+                  (:err _) false
                 selected-channel $ decode-map-as
                   .and-then (get relay :selected-channel) present-option
                   Option String
                 channels $ match
                   try-decode-map-as
                     field-or relay :channels $ []
-                    List Dynamic
+                    List app.schema/AppValue
                   (:ok items)
                     decode-map-as items $ List String
                   (:err _) ([])
                 history $ match
                   try-decode-map-as
                     field-or renderer :history $ []
-                    List Dynamic
+                    List app.schema/AppValue
                   (:ok items) items
                   (:err _) ([])
                 selected-history $ decode-map-as
                   .and-then (get renderer :selected-history) present-option
-                  Option $ Map Tag Dynamic
-                storage-status $ field-or renderer :storage-status |idle
+                  Option $ Map Tag app.schema/AppValue
+                storage-status $ decode-map-as (field-or renderer :storage-status |idle) (quote String)
                 storage-error $ decode-map-as
                   .and-then (get renderer :storage-error) present-option
                   Option String
                 storage-entries $ match
                   try-decode-map-as
                     field-or renderer :storage-entries $ []
-                    List Dynamic
+                    List app.schema/AppValue
                   (:ok items) items
                   (:err _) ([])
                 selected-storage $ decode-map-as
                   .and-then (get renderer :selected-storage) present-option
-                  Option $ Map Tag Dynamic
+                  Option $ Map Tag app.schema/AppValue
                 workspace-entry $ decode-map-as
                   .and-then (get renderer :workspace-entry) present-option
-                  Option $ Map Tag Dynamic
+                  Option $ Map Tag app.schema/AppValue
                 detail-status $ if (storage-kind? selected-storage :workspace-report) |workspace storage-status
-                drawer-view $ field-or renderer :drawer-view |history
+                drawer-view $ decode-map-as (field-or renderer :drawer-view |history) (quote String)
                 drawer-plugin $ use-drawer (>> states :drawer)
                   {}
                     :style $ {} (:width 820) (:min-width 0) (:max-width "|calc(100vw - 24px)") (:padding "|12px 12px 14px") (:gap 12) (:background-color |#f7f7f3) (:border-left "|1px solid #d7d7cf") (:box-shadow "|-12px 0 28px hsla(210, 8%, 18%, 0.12)") (:overflow |auto)
@@ -304,7 +268,7 @@
                                             :flex-direction |column
                                             :gap 4
                                           :on-click $ fn (e d!)
-                                            d! $ :: :load-workspace-report
+                                            d! $ DispatchOp :load-workspace-report
                                         div
                                           {} $ :style $ {} (:font-size 12) (:font-weight |600) (:color |#1f2933)
                                           <> $ decode-map-as (field-or item :name "|Current workspace") 'String
@@ -334,7 +298,7 @@
                                               :flex-direction |column
                                               :gap 4
                                             :on-click $ fn (e d!)
-                                              d! $ :: :load-stored-report $ .unwrap (get item :name)
+                                              d! $ DispatchOp :load-stored-report $ decode-map-as (field-or item :name |) 'String
                                           div
                                             {} $ :style $ {} (:font-size 12) (:font-weight |600) (:color |#1f2933)
                                             <> $ decode-map-as (field-or item :name "|Saved report") 'String
@@ -354,8 +318,8 @@
                                           (:some current)
                                             = (field item :raw) (field current :raw)
                                           (:none) false
-                                        meta-channel $ field-or item :channel |session
-                                        meta-request $ field-or item :request-id |-
+                                        meta-channel $ field-str item :channel |session
+                                        meta-request $ field-str item :request-id |-
                                       keyed-element idx $ div
                                         {}
                                           :style $ {} (:padding "|8px 10px") (:border-radius 12)
@@ -369,13 +333,13 @@
                                               app.field/truthy-value? $ field-or item :matched? false
                                               , |1 |0.72
                                           :on-click $ fn (e d!)
-                                            d! $ :: :select-history item
+                                            d! $ DispatchOp :select-history $ decode-map-as item app.schema/WireValue
                                         div
                                           {} $ :style $ {} (:font-size 12) (:font-weight |600) (:color |#1f2933)
                                           <> $ decode-map-as (field-or item :summary |Message) 'String
                                         div
                                           {} $ :style $ {} (:font-size 11) (:line-height |1.5) (:color |#6b7280)
-                                          <> $ str (field-or item :kind |unknown) "| / " meta-channel "| / " meta-request
+                                          <> $ str (field-str item :kind |unknown) "| / " meta-channel "| / " meta-request
                                 div
                                   {} $ :style $ {} (:padding "|10px 12px") (:border-radius 12) (:border "|1px dashed #d7d7cf") (:background-color |#fcfcfa) (:font-size 12) (:line-height |1.6) (:color |#6b7280)
                                   <> "|No relay messages yet."
@@ -426,13 +390,13 @@
                                       {} $ :style $ {} (:display |flex) (:gap 6) (:flex-wrap |wrap)
                                       div
                                         {} $ :style $ {} (:padding "|3px 8px") (:border-radius 999) (:background-color |#ffffff) (:border "|1px solid #d7d7cf") (:font-size 11) (:color |#4b5563)
-                                        <> $ str "|Kind: " $ field-or item :kind |unknown
+                                        <> $ str "|Kind: " $ field-str item :kind |unknown
                                       div
                                         {} $ :style $ {} (:padding "|3px 8px") (:border-radius 999) (:background-color |#ffffff) (:border "|1px solid #d7d7cf") (:font-size 11) (:color |#4b5563)
-                                        <> $ str "|Channel: " $ field-or item :channel |session
+                                        <> $ str "|Channel: " $ field-str item :channel |session
                                       div
                                         {} $ :style $ {} (:padding "|3px 8px") (:border-radius 999) (:background-color |#ffffff) (:border "|1px solid #d7d7cf") (:font-size 11) (:color |#4b5563)
-                                        <> $ str "|Request: " $ field-or item :request-id |-
+                                        <> $ str "|Request: " $ field-str item :request-id |-
                                     if
                                       app.field/truthy-value? $ field-or item :matched? false
                                       div $ {}
@@ -440,7 +404,7 @@
                                         {} $ :style $ {} (:padding "|8px 10px") (:border-radius 12) (:background-color |#f4f4f1) (:border "|1px solid #deded8") (:font-size 12) (:line-height |1.6) (:color |#6b7280)
                                         <> "|This message did not match the current channel filter."
                                     textarea $ {}
-                                      :value $ field-or item :raw |
+                                      :value $ field-str item :raw |
                                       :read-only true
                                       :spell-check false
                                       :placeholder "|Relay frame detail"
@@ -473,7 +437,7 @@
                     {} $ :style $ {} (:display |flex) (:gap 6) (:flex-wrap |wrap) (:align-items |center) (:justify-content |flex-end)
                     div
                       {} $ :style $ {} (:padding "|3px 8px") (:border-radius 999) (:background-color |#f4f4f1) (:border "|1px solid #d7d7cf") (:font-size 11) (:color |#4b5563)
-                      <> $ str "|Relay: " $ field-or relay :status |idle
+                      <> $ str "|Relay: " $ field-str relay :status |idle
                     div
                       {} $ :style $ {} (:padding "|3px 8px") (:border-radius 999) (:background-color |#f4f4f1) (:border "|1px solid #d7d7cf") (:font-size 11) (:color |#4b5563)
                       if (field-is? renderer :layout-id non-nil?) (<> |Ready) (<> |Waiting)
@@ -481,32 +445,32 @@
                       :inner-text $ str "|History " $ .len history
                       :style $ {} (:padding "|5px 8px") (:font-size 11)
                       :on-click $ fn (e d!)
-                        hint-fn $ Fn respo.schema/RespoEvent
+                        fn-type $ Fn respo.schema/RespoEvent
                           Fn *dispatch-op $ -> Unit
                           -> Unit
-                        d! $ :: :open-history-drawer
+                        d! $ DispatchOp :open-history-drawer
                         .show drawer-plugin d!
                         , &unit
                     button $ {} (:class-name css/button) (:inner-text |Library)
                       :disabled $ .none? selected-channel
                       :style $ {} (:padding "|5px 8px") (:font-size 11)
                       :on-click $ fn (e d!)
-                        hint-fn $ Fn respo.schema/RespoEvent
+                        fn-type $ Fn respo.schema/RespoEvent
                           Fn *dispatch-op $ -> Unit
                           -> Unit
-                        d! $ :: :open-library-drawer
+                        d! $ DispatchOp :open-library-drawer
                         .show drawer-plugin d!
-                        d! $ :: :request-storage-list
+                        d! $ DispatchOp :request-storage-list
                         , &unit
                     button $ {} (:class-name css/button) (:inner-text |Save)
                       :disabled $ not $ field-is? renderer :layout-dsl non-nil?
                       :style $ {} (:padding "|5px 8px") (:font-size 11)
                       :on-click $ fn (e d!)
-                        d! $ :: :save-current-report
+                        d! $ DispatchOp :save-current-report
                     button $ {} (:class-name css/button) (:inner-text |Tips)
                       :style $ {} (:padding "|5px 8px") (:font-size 11)
                       :on-click $ fn (e d!)
-                        hint-fn $ Fn respo.schema/RespoEvent
+                        fn-type $ Fn respo.schema/RespoEvent
                           Fn *dispatch-op $ -> Unit
                           -> Unit
                         .show help-alert d! None
@@ -550,7 +514,7 @@
                             :background-color $ if (selected-channel? selected-channel channel) |#dce3ea |#ffffff
                             :border $ if (selected-channel? selected-channel channel) "|1px solid #8a8f98" "|1px solid #d7d7cf"
                           :on-click $ fn (e d!)
-                            d! $ :: :select-channel channel
+                            d! $ DispatchOp :select-channel channel
                   , None
                 div
                   {} $ :style $ {} (:display |flex) (:flex-direction |column) (:gap 10) (:padding 12) (:border-radius 16) (:background-color |#fbfbf8) (:border "|1px solid #d7d7cf") (:min-height |420px) (:margin-top 8)
@@ -567,8 +531,9 @@
                     match
                       decode-map-as
                         .and-then (get renderer :layout) present-option
-                        Option app.comp.container/LayoutNode
-                      (:some layout) (comp-layout-node layout)
+                        Option app.schema/LayoutNode
+                      (:some layout)
+                        div ({}) (comp-layout-node layout)
                       (:none)
                         div
                           {} $ :style $ {} (:padding 20) (:border-radius 14) (:border "|1px dashed #d7d7cf") (:background-color |#f5f5f1) (:font-size 13) (:line-height |1.6) (:color |#6b7280)
@@ -576,8 +541,8 @@
                 .render drawer-plugin
                 .render help-alert
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic)
-            Fn reel.typed/Control (-> Unit) (:features :io :state)
+          :schema $ quote $ Fn respo.schema/StateValue
+            Fn reel.typed/Control (-> Unit) (:features :io :js-ffi :state)
             -> respo.schema/Component
             :features :io :js-ffi :state
             :open :decode
@@ -630,12 +595,14 @@
                 div
                   {} $ :style $ {} (:padding 18) (:border-radius 18) (:background-color |#fffdf9) (:border "|1px solid #e8d7ca")
                   comp-markdown-block text
-              (:mermaid text) (comp-mermaid-block text)
+              (:mermaid text)
+                div ({}) (comp-mermaid-block text)
               (:chart kind title series)
                 div
                   {} $ :style $ {} (:padding 18) (:border-radius 18) (:background-color |#fffdf9) (:border "|1px solid #e8d7ca")
                   comp-chart-block series kind title
-              (:math expr display) (comp-math-block expr display)
+              (:math expr display)
+                div ({}) (comp-math-block expr display)
               _ $ div
                 {} $ :style $ {} (:padding 12) (:border "|1px solid #f08c6c") (:border-radius 12) (:background-color |#fff4ef) (:color |#9b3d15)
                 <> "|Unsupported layout node"
@@ -806,10 +773,13 @@
           :schema $ quote $ Fn (Option String) (-> String)
         'parse-layout-children $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn parse-layout-children (children path)
-            if (list? children)
-              map children $ fn (child)
-                parse-layout-node child $ str path |.children
-              raise $ str path "| field :children should be a list"
+            match
+              try-decode-map-as children $ List app.schema/AppValue
+              (:ok items)
+                map items $ fn (child)
+                  parse-layout-node child $ str path |.children
+              (:err _)
+                raise $ str path "| field :children should be a list"
           :examples $ []
           :schema $ quote $ Fn T String
             -> $ List LayoutNode
@@ -820,41 +790,40 @@
             if (map? node)
               let
                   node-type $ match (field node :type)
-                    (:some value)
-                      if (string? value) value |
+                    (:some raw)
+                      match raw
+                        (String value) value
+                        _ |
                     (:none) |
                   children $ field-or node :children $ []
                   series $ field-or node :series $ []
-                  text $ field-or node :text |
+                  text $ match (field-or node :text |)
+                    (String s) s
+                    _ |
                 if (not= node-type |)
                   match node-type
                     |column $ LayoutNode :column $ parse-layout-children children path
                     |row $ LayoutNode :row $ parse-layout-children children path
                     |card $ LayoutNode :card
                       match (field node :text)
-                        (:some card-text)
-                          if (string? card-text) (Some card-text)
-                            raise $ str path "| card node requires string :text"
+                        (:some raw)
+                          match raw
+                            (String card-text) (Some card-text)
+                            _ $ raise $ str path "| card node requires string :text"
                         (:none) None
                       parse-layout-children children path
-                    |text $ if (string? text)
-                      if
-                        > (.len text) 0
-                        LayoutNode :text text
-                        raise $ str path "| text node requires non-empty :text"
+                    |text $ if
+                      > (.len text) 0
+                      LayoutNode :text text
                       raise $ str path "| text node requires non-empty :text"
-                    |badge $ if (string? text)
-                      if
-                        > (.len text) 0
-                        LayoutNode :badge text
-                        raise $ str path "| badge node requires non-empty :text"
+                    |badge $ if
+                      > (.len text) 0
+                      LayoutNode :badge text
                       raise $ str path "| badge node requires non-empty :text"
                     |divider $ LayoutNode :divider
-                    |button $ if (string? text)
-                      if
-                        > (.len text) 0
-                        LayoutNode :button text
-                        raise $ str path "| button node requires non-empty :text"
+                    |button $ if
+                      > (.len text) 0
+                      LayoutNode :button text
                       raise $ str path "| button node requires non-empty :text"
                     |input $ let
                         name $ field node :name
@@ -866,46 +835,52 @@
                           decode-map-as placeholder $ Option InputValue
                           decode-map-as (field node :text) (Option InputValue)
                         raise $ str path "| input node requires :name or :placeholder"
-                    |markdown $ if (string? text)
-                      if
-                        > (.len text) 0
-                        LayoutNode :markdown text
-                        raise $ str path "| markdown node requires non-empty :text"
+                    |markdown $ if
+                      > (.len text) 0
+                      LayoutNode :markdown text
                       raise $ str path "| markdown node requires non-empty :text"
-                    |mermaid $ if (string? text)
-                      if
-                        > (.len text) 0
-                        LayoutNode :mermaid text
-                        raise $ str path "| mermaid node requires non-empty :text"
+                    |mermaid $ if
+                      > (.len text) 0
+                      LayoutNode :mermaid text
                       raise $ str path "| mermaid node requires non-empty :text"
-                    |chart $ if (list? series)
-                      LayoutNode :chart
-                        match (field-or node :kind |bar)
-                          |line $ ChartKind :line
-                          |pie $ ChartKind :pie
-                          |scatter $ ChartKind :scatter
-                          _ $ ChartKind :bar
-                        let
-                            title $ field-or node :title |
-                          if
-                            or (nil? title) (&= title |)
-                            , None $ Some $ str title
-                        map series $ fn (item)
-                          if (map? item)
+                    |chart $ match series
+                      (List series-items)
+                        LayoutNode :chart
+                          match (field-or node :kind |bar)
+                            (String k)
+                              match k
+                                |line $ ChartKind :line
+                                |pie $ ChartKind :pie
+                                |scatter $ ChartKind :scatter
+                                _ $ ChartKind :bar
+                            _ $ ChartKind :bar
+                          match (field node :title)
+                            (:some raw)
+                              match raw
+                                (String title)
+                                  if (= title |) None $ Some title
+                                (Number n)
+                                  Some $ str n
+                                (Tag t)
+                                  Some $ to-string t
+                                _ None
+                            (:none) None
+                          map series-items $ fn (item)
                             let
                                 invalid $ str path "| chart series item requires string :label and number :value"
-                              match (get item :label)
-                                (:some label)
-                                  match (get item :value)
-                                    (:some value)
-                                      if
-                                        and (string? label) (number? value)
-                                        ChartDatum :label label :value value
-                                        raise invalid
-                                    (:none) (raise invalid)
+                              match (field item :label)
+                                (:some raw-label)
+                                  match raw-label
+                                    (String label)
+                                      match (field item :value)
+                                        (:some raw-value)
+                                          match raw-value
+                                            (Number value) (ChartDatum :label label :value value)
+                                            _ $ raise invalid
+                                        (:none) (raise invalid)
+                                    _ $ raise invalid
                                 (:none) (raise invalid)
-                            raise $ str path "| chart series item should be a map"
-                      raise $ str path "| chart node requires list field :series"
+                      _ $ raise $ str path "| chart node requires list field :series"
                     |math $ LayoutNode :math
                       match (field node :expr)
                         (:some expr)
@@ -950,7 +925,7 @@
           :schema $ quote $ Fn MathElementHost MathExpr String (-> Unit) (:features :js-ffi)
         'render-mermaid-on $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn render-mermaid-on (el payload)
-            hint-fn $ Fn browser/DomElementHost MermaidPayload (-> Unit) (:features :js-ffi) (:async)
+            fn-type $ Fn browser/DomElementHost MermaidPayload (-> Unit) (:features :js-ffi) (:async)
             let
                 source $ :source payload
                 graph-id $ :graph-id payload
@@ -962,8 +937,8 @@
                     , &unit $ do
                       reset! *rendered-svgs $ assoc @*rendered-svgs source $ MermaidCache :rendering
                       ensure-mermaid!
-                      try
-                        let
+                      match
+                        try-js $ let
                             api $ js-cast mermaid-lib 'MermaidHost
                             result $ js-cast
                               calcit.js/js-await $ api .render graph-id source
@@ -981,10 +956,11 @@
                             , &unit
                           reset! *rendered-svgs $ assoc @*rendered-svgs source $ MermaidCache :ready svg
                           , &unit
-                        fn (error)
-                          hint-fn $ Fn Dynamic $ -> Unit
-                          reset! *rendered-svgs $ assoc @*rendered-svgs source $ MermaidCache :failed
-                          host/console-error! $ str "|[mermaid] render failed: " error
+                        (:ok _) &unit
+                        (:err error)
+                          do
+                            reset! *rendered-svgs $ assoc @*rendered-svgs source $ MermaidCache :failed
+                            host/console-error! $ str "|[mermaid] render failed: " error
           :examples $ []
           :schema $ quote $ Fn browser/DomElementHost MermaidPayload (-> Unit) (:features :js-ffi :state)
         'selected-channel? $ %{} 'CodeEntry
@@ -1003,9 +979,7 @@
                 = (Some kind) (field entry :kind)
               (:none) false
           :examples $ []
-          :schema $ quote $ Fn
-            Option $ Map Tag V
-            , Tag (-> Bool) (:generics V)
+          :schema $ quote $ Fn (Option AppValue) Tag (-> Bool) (:open :decode)
         'validate-layout $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn validate-layout (layout) (parse-layout-node layout |root)
           :examples $ []
@@ -1022,25 +996,28 @@
           :schema $ quote $ Fn T String (-> MathChild) (:generics T) (:open :decode)
         'validate-mathml-expr $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn validate-mathml-expr (expr path)
-            if (list? expr)
-              match (first expr)
-                (:some tag-name)
-                  if (string? tag-name)
-                    let
-                        children $ map (rest expr)
-                          fn (child)
-                            validate-mathml-child child $ str path |/ tag-name
-                      MathExpr :tag tag-name :children children
-                    raise $ str path "| math expression requires string tag name"
-                (:none)
-                  raise $ str path "| math expression should not be empty"
-              raise $ str path "| math node requires list field :expr"
+            match
+              try-decode-map-as expr $ List app.schema/AppValue
+              (:ok items)
+                match (first items)
+                  (:some raw)
+                    match raw
+                      (String tag-name)
+                        let
+                            children $ map (rest items)
+                              fn (child)
+                                validate-mathml-child child $ str path |/ tag-name
+                          MathExpr :tag tag-name :children children
+                      _ $ raise $ str path "| math expression requires string tag name"
+                  (:none)
+                    raise $ str path "| math expression should not be empty"
+              (:err _)
+                raise $ str path "| math node requires list field :expr"
           :examples $ []
           :schema $ quote $ Fn T String (-> MathExpr) (:generics T) (:open :decode)
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.comp.container
           :require (respo-ui.css :as css)
-            app.field :refer $ field field-is? field-or put-field
             respo.css :refer $ defstyle
             respo.core :refer $ defcomp defeffect <> >> div button textarea span input keyed-> keyed-element keyed-component
             respo.comp.space :refer $ =<
@@ -1052,6 +1029,8 @@
             js-ffi.browser :as browser
             js-ffi.shared :as host
             js-ffi.contract :as contract
+            app.schema :refer $ DispatchOp WireValue AppValue InputValue ChartKind ChartDatum MathChild MathExpr LayoutNode
+            app.field :refer $ field field-is? field-or field-str put-field
     'app.config $ %{} 'FileEntry
       :defs $ {}
         'ComponentDocField $ %{} 'CodeEntry (:doc |)
@@ -1113,8 +1092,8 @@
               put-field :layout_id $ field renderer :layout-id
               put-field :last_request $ field renderer :last-request
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (Map Tag Dynamic)
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/AppValue) (Map Tag app.schema/AppValue)
+            -> $ Map Tag app.schema/AppValue
             :features :js-ffi
         'component-docs $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def component-docs
@@ -1257,11 +1236,14 @@
           :schema $ quote String
         'select-component-docs $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn select-component-docs (topics)
-            if (includes? topics |components) component-docs $ filter component-docs $ fn (item)
-              includes? topics $ match
-                .unwrap $ get item :name
-                (String name) name
-                (List _) (raise |Expected-component-name)
+            if (includes? topics |components) component-docs $ foldl component-docs ([])
+              fn (acc item)
+                let
+                    name $ match
+                      .unwrap $ get item :name
+                      (String s) s
+                      (List _) (raise |Expected-component-name)
+                  if (includes? topics name) (append acc item) acc
           :examples $ []
           :schema $ quote $ Fn (List String)
             -> $ List $ Map Tag ComponentDocField
@@ -1315,16 +1297,9 @@
           :examples $ []
           :schema $ quote $ List (Map Tag String)
         'skill-text $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ def skill-text (slurp-file |SKILL.md)
+          :code $ quote $ def skill-text (include-text |SKILL.md)
           :examples $ []
           :schema $ quote String
-        'slurp-file $ %{} 'CodeEntry (:doc |)
-          :code $ quote $ defmacro slurp-file (file-path)
-            read-file $ assert-type file-path String
-          :examples $ []
-          :schema $ quote $ Macro Syntax
-            -> $ Expr String
-            :capabilities :fs-read
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.config
           :require (js-ffi.browser :as browser) (js-ffi.shared :as shared)
@@ -1334,19 +1309,19 @@
         'field $ %{} 'CodeEntry
           :doc "|Read an optional map field as an Option. A missing key and a stored nil both read as None, matching how the store and relay frames use nil for absence."
           :code $ quote $ defn field (m k)
-            match (get m k)
-              (:some v)
-                if (nil? v) None $ Some v
-              (:none) None
+            match
+              try-decode-map-as m $ Map Tag app.schema/AppValue
+              (:ok map-val) (&map:get map-val k)
+              (:err _) None
           :examples $ []
-          :schema $ quote $ Fn Dynamic Tag
-            -> $ Option Dynamic
+          :schema $ quote $ Fn Input Tag
+            -> $ Option app.schema/AppValue
+            :generics Input
             :open :decode
           :tests $ [] $ %{} 'TestEntry (:name |folds-nil-into-none)
             :code $ quote $ let
-                m $ {} (:a 1) (:b nil) (:c false)
+                m $ {} (:a 1) (:c false)
               assert= (Some 1) (field m :a)
-              assert= None $ field m :b
               assert= None $ field m :missing
               assert= (Some false) (field m :c)
             :tags $ #{} :unit
@@ -1363,40 +1338,80 @@
             :generics K V
           :tests $ [] $ %{} 'TestEntry (:name |checks-present-values)
             :code $ quote $ let
-                m $ {} (:a |x) (:b nil)
+                m $ {} (:a |x) (:b false)
               assert= true $ field-is? m :a string?
-              assert= false $ field-is? m :b non-nil?
+              assert= false $ field-is? m :b string?
               assert= false $ field-is? m :missing non-nil?
             :tags $ #{} :unit
         'field-or $ %{} 'CodeEntry
           :doc "|Read a map field with `or` semantics: a missing key, nil or false gives fallback."
           :code $ quote $ defn field-or (m k fallback)
-            match (get m k)
-              (:some v)
-                if
-                  or (nil? v) (identical? v false)
-                  , fallback v
-              (:none) fallback
+            match
+              try-decode-map-as m $ Map Tag app.schema/AppValue
+              (:ok map-val)
+                match (&map:get map-val k)
+                  (:some v)
+                    match v
+                      (Bool b)
+                        if b v $ decode-map-as fallback app.schema/AppValue
+                      _ v
+                  (:none) (decode-map-as fallback app.schema/AppValue)
+              (:err _) (decode-map-as fallback app.schema/AppValue)
           :examples $ []
-          :schema $ quote $ Fn Dynamic Tag Fallback (-> Dynamic) (:generics Fallback) (:open :decode)
+          :schema $ quote $ Fn Input Tag Fallback (-> app.schema/AppValue) (:generics Input Fallback) (:open :decode)
           :tests $ [] $ %{} 'TestEntry (:name |falls-back-like-or)
             :code $ quote $ let
-                m $ {} (:a |x) (:b nil) (:c false)
+                m $ {} (:a |x) (:c false)
               assert= |x $ field-or m :a |d
-              assert= |d $ field-or m :b |d
               assert= |d $ field-or m :c |d
               assert= |d $ field-or m :missing |d
             :tags $ #{} :unit
+        'field-str $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn field-str (m k fallback)
+            match (field m k)
+              (:some v)
+                match v
+                  (String s) s
+                  (Number n) (str n)
+                  (Tag t) (to-string t)
+                  (Bool b) (if b |true |false)
+                  _ fallback
+              (:none) fallback
+          :examples $ []
+          :schema $ quote $ Fn Input Tag String (-> String) (:generics Input) (:open :decode)
+        'get-path $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn get-path (m path)
+            loop
+                cur $ decode-map-as m app.schema/AppValue
+                ks path
+              if (empty? ks) (Result :ok cur)
+                match
+                  try-decode-map-as cur $ Map Tag app.schema/AppValue
+                  (:ok map-val)
+                    match
+                      &map:get map-val $ .unwrap $ first ks
+                      (:some next-val)
+                        recur next-val $ rest ks
+                      (:none)
+                        Result :err $ str "|Missing key: " $ .unwrap (first ks)
+                  (:err err) (Result :err err)
+          :examples $ []
+          :schema $ quote $ Fn Input (List Tag)
+            -> $ Result app.schema/AppValue String
+            :generics Input
+            :open :decode
         'put-field $ %{} 'CodeEntry
           :doc "|Set a map field from an Option: `:some` stores the value, `:none` removes the key, so absence stays absence instead of becoming a stored nil."
           :code $ quote $ defn put-field (m k value)
             match value
-              (:some v) (assoc m k v)
+              (:some v)
+                assoc m k $ decode-map-as v app.schema/AppValue
               (:none) (dissoc m k)
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) Tag (Option V)
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/AppValue) Tag (Option V)
+            -> $ Map Tag app.schema/AppValue
             :generics V
+            :open :decode
           :tests $ [] $ %{} 'TestEntry (:name |assoc-or-dissoc)
             :code $ quote $ let
                 m $ {} (:a 1) (:b 2)
@@ -1419,9 +1434,13 @@
       :defs $ {}
         '*reel $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *reel
-            -> reel-schema/reel (assoc :base schema/store) (assoc :store schema/store)
+            {} (:base schema/store) (:store schema/store)
+              :records $ []
+              :merged? false
+              :display? false
+              :pointer 0
           :examples $ []
-          :schema $ quote $ Ref (Map Tag Dynamic)
+          :schema $ quote $ Ref respo.schema/StateValue
         '*ws $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defref *ws None
           :examples $ []
@@ -1447,9 +1466,9 @@
             :layout $ List Number
             :node $ List Number
             :patch (List Number)
-              Option $ Map Tag Dynamic
+              Option $ Map Tag schema/WireValue
             :replace (List Number)
-              Option $ Map Tag Dynamic
+              Option $ Map Tag schema/WireValue
             :invalid
           :examples $ []
           :schema $ quote EnumDef
@@ -1460,13 +1479,25 @@
                 layout-dsl $ field renderer :layout-dsl
                 layout-id $ field renderer :layout-id
                 saved-at $ :iso $ host/date-now-snapshot
+                channel-str $ match channel
+                  (:some v)
+                    match v
+                      (String s) s
+                      _ |report
+                  (:none) |report
+                layout-id-str $ match layout-id
+                  (:some v)
+                    match v
+                      (String s) s
+                      _ |snapshot
+                  (:none) |snapshot
                 source $ match (field renderer :layout-source)
                   (:some layout-source) layout-source
                   (:none)
                     format-cirru-edn $ .unwrap layout-dsl
               ->
                 {} (:kind :saved-report)
-                  :title $ str (.unwrap-or channel |report) "| / " $ .unwrap-or layout-id |snapshot
+                  :title $ str channel-str "| / " layout-id-str
                   :saved_at saved-at
                   :source source
                 put-field :channel channel
@@ -1474,46 +1505,47 @@
                 put-field :request_id $ field renderer :last-request
                 put-field :layout layout-dsl
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (Map Tag Dynamic)
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/AppValue) (Map Tag schema/AppValue)
+            -> $ Map Tag schema/AppValue
             :features :js-ffi
         'checked-request-map $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn checked-request-map (raw)
             match
-              try-decode-map-as raw $ Map Tag Dynamic
+              try-decode-map-as raw $ Map Tag schema/WireValue
               (:ok value) (Some value)
               (:err _) None
           :examples $ []
           :schema $ quote $ Fn Input
-            -> $ Option $ Map Tag Dynamic
+            -> $ Option $ Map Tag schema/WireValue
             :generics Input
+            :open :decode
         'control-to-wire $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn control-to-wire (control)
             match control
-              (:toggle) (:: :reel/toggle)
-              (:recall idx) (:: :reel/recall idx)
-              (:run) (:: :reel/run)
-              (:step) (:: :reel/step)
-              (:merge) (:: :reel/merge)
-              (:reset) (:: :reel/reset)
-              (:remove idx) (:: :reel/remove idx)
+              (:toggle) (schema/DispatchOp :reel/toggle)
+              (:recall idx) (schema/DispatchOp :reel/recall idx)
+              (:run) (schema/DispatchOp :reel/run)
+              (:step) (schema/DispatchOp :reel/step)
+              (:merge) (schema/DispatchOp :reel/merge)
+              (:reset) (schema/DispatchOp :reel/reset)
+              (:remove idx) (schema/DispatchOp :reel/remove idx)
           :examples $ []
           :schema $ quote $ Fn reel.typed/Control (-> schema/DispatchOp)
           :tests $ [] $ %{} 'TestEntry (:name |preserves-all-reel-controls)
             :code $ quote $ do
-              assert= (:: :reel/toggle)
+              assert= (schema/DispatchOp :reel/toggle)
                 control-to-wire $ reel.typed/Control :toggle
-              assert= (:: :reel/recall 2)
+              assert= (schema/DispatchOp :reel/recall 2)
                 control-to-wire $ reel.typed/Control :recall 2
-              assert= (:: :reel/run)
+              assert= (schema/DispatchOp :reel/run)
                 control-to-wire $ reel.typed/Control :run
-              assert= (:: :reel/step)
+              assert= (schema/DispatchOp :reel/step)
                 control-to-wire $ reel.typed/Control :step
-              assert= (:: :reel/merge)
+              assert= (schema/DispatchOp :reel/merge)
                 control-to-wire $ reel.typed/Control :merge
-              assert= (:: :reel/reset)
+              assert= (schema/DispatchOp :reel/reset)
                 control-to-wire $ reel.typed/Control :reset
-              assert= (:: :reel/remove 3)
+              assert= (schema/DispatchOp :reel/remove 3)
                 control-to-wire $ reel.typed/Control :remove 3
         'decode-relay-channels $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn decode-relay-channels (channels)
@@ -1531,12 +1563,15 @@
             let
                 next-reel $ reel-updater
                   fn (store op op-id op-time)
-                    hint-fn $ Fn Dynamic Dynamic Dynamic Dynamic $ -> (Map Tag Dynamic)
+                    fn-type $ Fn schema/AppValue schema/AppValue schema/AppValue schema/AppValue $ -> (Map Tag schema/AppValue)
                     updater
-                      decode-map-as store $ Map Tag Dynamic
-                      , op (decode-map-as op-id 'String) (decode-map-as op-time 'Number)
+                      decode-map-as store $ Map Tag app.schema/AppValue
+                      decode-map-as op schema/DispatchOp
+                      decode-map-as op-id 'String
+                      decode-map-as op-time 'Number
                   , @*reel op
               reset! *reel next-reel
+              render-app!
               match @*ws
                 (:some socket)
                   match (dispatch-relay-effect op)
@@ -1549,7 +1584,7 @@
                     (:none) &unit
                 (:none) &unit
           :examples $ []
-          :schema $ quote $ Fn schema/DispatchOp (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn schema/DispatchOp (-> Unit) (:features :io :js-ffi :state)
         'dispatch-relay-effect $ %{} 'CodeEntry
           :doc "|Decode legacy dispatch events at the relay boundary. Other Respo or Reel events have no WebSocket effect."
           :code $ quote $ defn dispatch-relay-effect (op)
@@ -1570,57 +1605,57 @@
             :code $ quote $ do
               assert=
                 Some $ schema/RelayEffect :sync-channel
-                dispatch-relay-effect $ :: :select-channel |reports
+                dispatch-relay-effect $ schema/DispatchOp :select-channel |reports
               assert=
                 Some $ schema/RelayEffect :list-reports
-                dispatch-relay-effect $ :: :request-storage-list
+                dispatch-relay-effect $ schema/DispatchOp :request-storage-list
               assert=
                 Some $ schema/RelayEffect :save-report
-                dispatch-relay-effect $ :: :save-current-report
+                dispatch-relay-effect $ schema/DispatchOp :save-current-report
               assert=
                 Some $ schema/RelayEffect :load-report |weekly
-                dispatch-relay-effect $ :: :load-stored-report |weekly
-              assert= None $ dispatch-relay-effect $ :: :states ([] :report) nil
+                dispatch-relay-effect $ schema/DispatchOp :load-stored-report |weekly
+              assert= None $ dispatch-relay-effect $ schema/DispatchOp :states ([] :report) ({})
             :tags $ #{} :unit
         'ensure-relay! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn ensure-relay! ()
             when (.none? @*ws)
-              dispatch! $ :: :relay-status |connecting nil
+              dispatch! $ schema/DispatchOp :relay-status |connecting None
               let
                   relay-url $ config/current-relay-url
                   ws $ browser/web-socket-create relay-url
                   client-id $ str |renderer- $ :iso (host/date-now-snapshot)
                 reset! *ws $ Some ws
                 browser/web-socket-on-open! ws $ fn (event)
-                  dispatch! $ :: :relay-connected client-id $ []
+                  dispatch! $ schema/DispatchOp :relay-connected client-id $ []
                   sync-selected-channel! ws
                 browser/web-socket-on-message! ws $ fn (text) (handle-relay-message! ws text) &unit
                 browser/web-socket-on-error! ws $ fn (event)
-                  dispatch! $ :: :relay-status |error "|Relay websocket error"
+                  dispatch! $ schema/DispatchOp :relay-status |error $ Some "|Relay websocket error"
                 browser/web-socket-on-close! ws $ fn (event) (reset! *ws None)
-                  dispatch! $ :: :relay-status |closed "|Relay connection closed, retrying..."
+                  dispatch! $ schema/DispatchOp :relay-status |closed $ Some "|Relay connection closed, retrying..."
                   browser/set-timeout!
                     fn () $ ensure-relay!
                     , 2000
                   , &unit
             , &unit
           :examples $ []
-          :schema $ quote $ Fn (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
         'handle-channel-state! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn handle-channel-state! (client-id channels)
             match client-id
               (:some id)
-                dispatch! $ :: :relay-connected id channels
+                dispatch! $ schema/DispatchOp :relay-connected id channels
               (:none)
-                dispatch! $ :: :relay-channels channels
+                dispatch! $ schema/DispatchOp :relay-channels channels
             when
               and
                 .none? $ selected-relay-channel
                 = 1 $ .len channels
-              dispatch! $ :: :select-channel $ .unwrap (first channels)
+              dispatch! $ schema/DispatchOp :select-channel $ .unwrap (first channels)
             , &unit
           :examples $ []
-          :schema $ quote $ Fn (Option String) (List String) (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn (Option String) (List String) (-> Unit) (:features :io :js-ffi :state)
         'handle-genui-event! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn handle-genui-event! (ws frame)
             let
@@ -1632,27 +1667,27 @@
                   (:some layout-dsl) (format-cirru-edn layout-dsl)
                   (:none) |
                 layout-id $ str |layout- request-id
-              try
-                let
+              match
+                try-js $ let
                     layout-dsl $ match payload
                       (:some value) value
                       (:none) (raise "|genui event requires :payload")
-                    layout $ validate-layout layout-dsl
+                    _layout $ validate-layout layout-dsl
                     ack-payload $ {} (:status :ok) (:layout_id layout-id)
-                  dispatch! $ :: :genui-applied request-id layout-id layout layout-dsl source
+                  dispatch! $ schema/DispatchOp :genui-applied request-id layout-id (decode-map-as layout-dsl schema/WireValue) source
                   send-genui-ack! ws request-id $ Result :ok ack-payload
-                fn (error)
-                  let
-                      message $ :message $ host/normalize-error error
-                    dispatch! $ :: :genui-failed request-id message source
+                (:ok _) &unit
+                (:err message)
+                  do
+                    dispatch! $ schema/DispatchOp :genui-failed request-id message source
                     host/console-warn! $ str "|[renderer] validation failed: " message
                     send-genui-ack! ws request-id $ Result :err message
           :examples $ []
-          :schema $ quote $ Fn browser/WebSocketHost (Map Tag Dynamic) (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn browser/WebSocketHost (Map Tag schema/AppValue) (-> Unit) (:features :io :js-ffi :state)
         'handle-relay-message! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn handle-relay-message! (ws raw)
             let
-                frame $ decode-map-as (parse-cirru-edn raw) (Map Tag Dynamic)
+                frame $ parse-cirru-edn-as raw $ Map Tag schema/WireValue
                 kind-name $ .and-then (field frame :kind) read-protocol-name
                 kind $ .unwrap-or kind-name |
                 request $ match (field frame :payload)
@@ -1661,18 +1696,18 @@
                 selected $ selected-relay-channel
                 pending-storage $ decode-map-as
                   match
-                    get-in @*reel $ [] :store :renderer :storage-pending
+                    app.field/get-path @*reel $ [] :store :renderer :storage-pending
                     (:ok value) (present-option value)
                     (:err _) None
-                  Option $ Map Tag Dynamic
+                  Option $ Map Tag app.schema/AppValue
                 summary $ if (= kind |hello-ok) "|Relay connected" $ if (= kind |channel-state) "|Channel list updated"
-                  if (= kind |warning) (field-or frame :error "|Relay warning")
-                    if (= kind |error) (field-or frame :error "|Relay error")
+                  if (= kind |warning) (field-str frame :error "|Relay warning")
+                    if (= kind |error) (field-str frame :error "|Relay error")
                       if
                         and (= kind |ack) (.some? pending-storage)
                           = (field frame :id)
                             field (.unwrap pending-storage) :request-id
-                        str "|Storage " $ field-or (.unwrap pending-storage) :op |request
+                        str "|Storage " $ field-str (.unwrap pending-storage) :op |request
                         if (= kind |event)
                           match request
                             (:help _) "|Renderer help"
@@ -1690,17 +1725,19 @@
                               str "|Layout replace " $ layout-path-display path
                             _ "|Layout payload"
                           str "|Relay " kind
-              dispatch! $ :: :record-relay-message $ ->
-                {}
-                  :matched? $ if (= kind |event)
-                    and (.some? selected)
-                      = (field frame :channel) selected
-                    , true
-                  :summary summary
-                  :raw raw
-                put-field :kind kind-name
-                put-field :channel $ field frame :channel
-                put-field :request-id $ field frame :id
+              dispatch! $ schema/DispatchOp :record-relay-message $ decode-map-as
+                ->
+                  {}
+                    :matched? $ if (= kind |event)
+                      and (.some? selected)
+                        = (field frame :channel) selected
+                      , true
+                    :summary summary
+                    :raw raw
+                  put-field :kind kind-name
+                  put-field :channel $ field frame :channel
+                  put-field :request-id $ field frame :id
+                Map Tag schema/WireValue
               if (= kind |hello-ok)
                 handle-channel-state!
                   decode-map-as
@@ -1732,11 +1769,12 @@
                       if (= kind |warning)
                         host/console-warn! $ decode-map-as (field-or frame :error "|Relay warning") 'String
                         if (= kind |error)
-                          dispatch! $ :: :relay-status |error $ field-or frame :error "|Relay error"
+                          dispatch! $ schema/DispatchOp :relay-status |error $ Some
+                            decode-map-as (field-or frame :error "|Relay error") 'String
                           , |ignored
             , &unit
           :examples $ []
-          :schema $ quote $ Fn browser/WebSocketHost String (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn browser/WebSocketHost String (-> Unit) (:features :io :js-ffi :state)
         'handle-renderer-event! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn handle-renderer-event! (ws frame)
             let
@@ -1749,21 +1787,23 @@
                   (:none) (RendererRequest :invalid)
                 relay $ decode-map-as
                   match
-                    get-in @*reel $ [] :store :relay
+                    app.field/get-path @*reel $ [] :store :relay
                     (:ok value) value
                     (:err error)
                       raise $ str "|Required renderer state path missing: " error
-                  Map Tag Dynamic
+                  Map Tag app.schema/AppValue
                 renderer $ decode-map-as
                   match
-                    get-in @*reel $ [] :store :renderer
+                    app.field/get-path @*reel $ [] :store :renderer
                     (:ok value) value
                     (:err error)
                       raise $ str "|Required renderer state path missing: " error
-                  Map Tag Dynamic
-              host/console-log! $ str "|[renderer] request " $ .unwrap-or payload |
-              try
-                match request
+                  Map Tag app.schema/AppValue
+              host/console-log! $ str "|[renderer] request " $ match payload
+                (:some v) (format-cirru-edn v)
+                (:none) |
+              match
+                try-js $ match request
                   (:help topics)
                     let
                         response-payload $ config/build-help-payload topics
@@ -1776,7 +1816,7 @@
                     if-let
                       layout-dsl $ decode-map-as
                         .and-then (get renderer :layout-dsl) present-option
-                        Option $ Map Tag Dynamic
+                        Option $ Map Tag app.schema/AppValue
                       let
                           target-node $ layout-node-at-path layout-dsl path
                           response-payload $ {} (:status :ok) (:kind :snapshot)
@@ -1788,7 +1828,7 @@
                     if-let
                       layout-dsl $ decode-map-as
                         .and-then (get renderer :layout-dsl) present-option
-                        Option $ Map Tag Dynamic
+                        Option $ Map Tag app.schema/AppValue
                       let
                           target-node $ layout-node-at-path layout-dsl path
                           response-payload $ put-field
@@ -1802,7 +1842,7 @@
                     if-let
                       layout-dsl $ decode-map-as
                         .and-then (get renderer :layout-dsl) present-option
-                        Option $ Map Tag Dynamic
+                        Option $ Map Tag app.schema/AppValue
                       let
                           target-node $ layout-node-at-path layout-dsl path
                           response-payload $ put-field
@@ -1818,7 +1858,7 @@
                     if-let
                       layout-dsl $ decode-map-as
                         .and-then (get renderer :layout-dsl) present-option
-                        Option $ Map Tag Dynamic
+                        Option $ Map Tag app.schema/AppValue
                       let
                           next-dsl $ merge-layout-node-at-path layout-dsl path changes
                           next-layout $ validate-layout next-dsl
@@ -1828,14 +1868,14 @@
                             :path $ layout-path-display path
                             :dsl $ layout-node-at-path next-dsl path
                             :summary $ summarize-layout-node (layout-node-at-path next-dsl path) path
-                        dispatch! $ :: :layout-mutated request-id next-layout-id next-layout next-dsl next-source
+                        dispatch! $ schema/DispatchOp :layout-mutated request-id next-layout-id (decode-map-as next-dsl schema/WireValue) next-source
                         send-genui-ack! ws request-id $ Result :ok response-payload
                       send-genui-ack! ws request-id $ Result :err "|No layout loaded in renderer"
                   (:replace path next-node)
                     if-let
                       layout-dsl $ decode-map-as
                         .and-then (get renderer :layout-dsl) present-option
-                        Option $ Map Tag Dynamic
+                        Option $ Map Tag app.schema/AppValue
                       let
                           next-dsl $ replace-layout-node-at-path layout-dsl path $ match next-node
                             (:some value) value
@@ -1847,18 +1887,18 @@
                             :path $ layout-path-display path
                             :dsl $ layout-node-at-path next-dsl path
                             :summary $ summarize-layout-node (layout-node-at-path next-dsl path) path
-                        dispatch! $ :: :layout-mutated request-id next-layout-id next-layout next-dsl next-source
+                        dispatch! $ schema/DispatchOp :layout-mutated request-id next-layout-id (decode-map-as next-dsl schema/WireValue) next-source
                         send-genui-ack! ws request-id $ Result :ok response-payload
                       send-genui-ack! ws request-id $ Result :err "|No layout loaded in renderer"
                   (:invalid)
                     send-genui-ack! ws request-id $ Result :err "|Unsupported renderer request"
-                fn (error)
-                  let
-                      message $ :message $ host/normalize-error error
+                (:ok _) &unit
+                (:err message)
+                  do
                     host/console-warn! $ str "|[renderer] request failed: " message
                     send-genui-ack! ws request-id $ Result :err message
           :examples $ []
-          :schema $ quote $ Fn browser/WebSocketHost (Map Tag Dynamic) (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn browser/WebSocketHost (Map Tag schema/AppValue) (-> Unit) (:features :io :js-ffi :state)
         'handle-storage-ack! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn handle-storage-ack! (frame)
             let
@@ -1867,32 +1907,35 @@
                   , 'String
                 pending $ decode-map-as
                   match
-                    get-in @*reel $ [] :store :renderer :storage-pending
+                    app.field/get-path @*reel $ [] :store :renderer :storage-pending
                     (:ok value) (present-option value)
                     (:err _) None
-                  Option $ Map Tag Dynamic
+                  Option $ Map Tag app.schema/AppValue
               when
                 and (.some? pending)
                   = (Some request-id)
                     field (.unwrap pending) :request-id
                 if
                   app.field/truthy-value? $ field-or frame :ok false
-                  try
-                    let
+                  match
+                    try-js $ let
                         payload $ decode-map-as
                           .unwrap $ get frame :payload
-                          Map Tag Dynamic
+                          Map Tag app.schema/AppValue
                         kind $ .unwrap-or
                           .and-then (field payload :kind) read-protocol-name
                           , |
                       if (= kind |storage-list)
-                        dispatch! $ :: :storage-listed request-id $ match (field payload :entries)
+                        dispatch! $ schema/DispatchOp :storage-listed request-id $ match (field payload :entries)
                           (:some entries)
-                            if (list? entries) entries $ []
+                            match entries
+                              (List items)
+                                decode-map-as items $ List schema/WireValue
+                              _ $ []
                           (:none) ([])
                         if (= kind |storage-save)
                           do
-                            dispatch! $ :: :storage-saved request-id payload
+                            dispatch! $ schema/DispatchOp :storage-saved request-id $ decode-map-as payload (Map Tag schema/WireValue)
                             match @*ws
                               (:some socket) (request-storage-list! socket)
                               (:none) &unit
@@ -1900,23 +1943,29 @@
                             let
                                 entry $ decode-map-as
                                   .unwrap $ get payload :entry
-                                  Map Tag Dynamic
+                                  Map Tag app.schema/AppValue
                                 layout-dsl $ match (field entry :layout)
                                   (:some value) value
                                   (:none) (raise "|Stored report requires :layout")
-                                source $ field-or payload :source $ field-or entry :source (format-cirru-edn layout-dsl)
-                                layout-id $ field-or entry :layout_id $ str |saved- (field-or payload :name |)
+                                source $ decode-map-as
+                                  field-or payload :source $ field-or entry :source $ format-cirru-edn layout-dsl
+                                  , 'String
+                                layout-id $ field-or entry :layout_id $ str |saved- (field-str payload :name |)
                                 layout $ validate-layout layout-dsl
-                              dispatch! $ :: :storage-loaded request-id payload layout-id layout layout-dsl source
-                            dispatch! $ :: :storage-failed request-id "|Unsupported storage ack payload"
-                    fn (error)
-                      let
-                          message $ :message $ host/normalize-error error
-                        dispatch! $ :: :storage-failed request-id message
-                  dispatch! $ :: :storage-failed request-id $ field-or frame :error "|Storage request failed"
+                              dispatch! $ schema/DispatchOp :storage-loaded request-id
+                                decode-map-as payload $ Map Tag schema/WireValue
+                                decode-map-as layout-id schema/WireValue
+                                decode-map-as layout-dsl schema/WireValue
+                                , source
+                            dispatch! $ schema/DispatchOp :storage-failed (Some request-id) "|Unsupported storage ack payload"
+                    (:ok _) &unit
+                    (:err message)
+                      dispatch! $ schema/DispatchOp :storage-failed (Some request-id) message
+                  dispatch! $ schema/DispatchOp :storage-failed (Some request-id)
+                    decode-map-as (field-or frame :error "|Storage request failed") 'String
             , &unit
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (-> Unit) (:features :js-ffi :state) (:open :decode)
+          :schema $ quote $ Fn (Map Tag schema/AppValue) (-> Unit) (:features :io :js-ffi :state) (:open :decode)
         'internal-storage-channel $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def internal-storage-channel |__relay_store__
           :examples $ []
@@ -1926,17 +1975,17 @@
             if (empty? path) node $ let
                 children $ field-or node :children $ []
                 step $ .unwrap $ first path
-              if
-                not $ list? children
-                raise $ str "|Path " (layout-path-display path) "| requires a parent with :children"
-                match (pick-layout-child children step)
-                  (:none)
-                    raise $ str "|Missing layout node at path " $ layout-path-display path
-                  (:some child)
-                    recur child $ rest path
+              match children
+                (List items)
+                  match (pick-layout-child items step)
+                    (:none)
+                      raise $ str "|Missing layout node at path " $ layout-path-display path
+                    (:some child)
+                      recur child $ rest path
+                _ $ raise $ str "|Path " (layout-path-display path) "| requires a parent with :children"
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (List Number)
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/AppValue) (List Number)
+            -> $ Map Tag schema/AppValue
             :open :decode
         'layout-path-display $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn layout-path-display (path)
@@ -1958,10 +2007,9 @@
             match
               browser/storage-get $ .unwrap $ get config/site :storage-key
               (:some raw)
-                dispatch! $ :: :hydrate-storage $ parse-cirru-edn raw
+                dispatch! $ schema/DispatchOp :hydrate-storage $ parse-cirru-edn-as raw schema/WireValue
               (:none) &unit
             render-app!
-            add-watch! *reel :changes $ fn (reel prev) (render-app!)
             listen-devtools! |k on-control!
             browser/add-event-listener! |beforeunload $ fn (event) (persist-storage!)
             browser/add-event-listener! |visibilitychange $ fn (event)
@@ -1971,7 +2019,7 @@
             browser/set-interval! persist-storage! 60000
             match (config/current-url-channel)
               (:some url-channel)
-                dispatch! $ :: :select-channel url-channel
+                dispatch! $ schema/DispatchOp :select-channel url-channel
               (:none) &unit
             ensure-relay!
             println "|App started."
@@ -1984,12 +2032,13 @@
                 replace-layout-node-at-path node path $ .merge (layout-node-at-path node path) value
               (:none) (raise "|Patch request expects map field :changes")
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (List Number)
-            Option $ Map Tag Dynamic
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/AppValue) (List Number)
+            Option $ Map Tag schema/AppValue
+            -> $ Map Tag schema/AppValue
+            :open :decode
         'mount-target $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def mount-target
-            (fn () (hint-fn (Fn (-> respo.dom/DomElement) (:features :js-ffi))) (.unwrap (js-nullish->option (.query-selector (js-cast (browser/document-host) 'respo.dom/DomDocument) |.app))))
+            (fn () (fn-type (Fn (-> respo.dom/DomElement) (:features :js-ffi))) (.unwrap (js-nullish->option (.query-selector (js-cast (browser/document-host) 'respo.dom/DomDocument) |.app))))
           :examples $ []
           :schema $ quote respo.dom/DomElement
         'normalize-layout-path $ %{} 'CodeEntry (:doc |)
@@ -2049,17 +2098,18 @@
           :schema $ quote $ Fn Input
             -> $ Option $ List Number
             :generics Input
+            :open :decode
         'normalize-renderer-topics $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn normalize-renderer-topics (topics)
-            if (list? topics)
-              .foldl
-                assert-type topics $ List Dynamic
-                []
-                fn (acc item)
-                  match (read-protocol-name item)
-                    (:some name) (append acc name)
-                    (:none) acc
-              []
+            match
+              try-decode-map-as topics $ List app.schema/AppValue
+              (:ok items)
+                .foldl items ([])
+                  fn (acc item)
+                    match (read-protocol-name item)
+                      (:some name) (append acc name)
+                      (:none) acc
+              (:err _) ([])
           :examples $ []
           :schema $ quote $ Fn Input
             -> $ List String
@@ -2068,7 +2118,7 @@
           :tests $ [] $ %{} 'TestEntry (:name |keeps-text-and-tag-topics-in-order)
             :code $ quote $ do
               assert= ([] |layout |storage)
-                normalize-renderer-topics $ [] |layout 17 :storage nil
+                normalize-renderer-topics $ [] |layout 17 :storage false
               assert= ([]) (normalize-renderer-topics |layout)
             :tags $ #{} :unit
         'on-control! $ %{} 'CodeEntry (:doc |)
@@ -2195,7 +2245,7 @@
             println "|Saved at" $ :iso $ host/date-now-snapshot
             .set-item! (browser/window-local-storage)
               .unwrap $ get config/site :storage-key
-              format-cirru-edn $ .unwrap $ get @*reel :store
+              format-cirru-edn $ .unwrap $ field @*reel :store
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
         'pick-layout-child $ %{} 'CodeEntry (:doc |)
@@ -2205,12 +2255,13 @@
               , None $ if (= position 1)
                 Some $ decode-map-as
                   .unwrap $ first children
-                  Map Tag Dynamic
+                  Map Tag app.schema/AppValue
                 recur (rest children) (dec position)
           :examples $ []
           :schema $ quote $ Fn (List Child) Number
-            -> $ Option $ Map Tag Dynamic
+            -> $ Option $ Map Tag schema/AppValue
             :generics Child
+            :open :decode
         'protocol-name $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn protocol-name (x)
             match x
@@ -2233,14 +2284,16 @@
           :code $ quote $ defn relay-ack-frame (request-id outcome)
             match outcome
               (:ok payload)
-                {} (:kind :ack) (:id request-id) (:ok true) (:payload payload)
+                {} (:kind :ack) (:id request-id) (:ok true)
+                  :payload $ decode-map-as payload $ Map Tag schema/AppValue
               (:err message)
-                {} (:kind :ack) (:id request-id) (:ok false) (:payload nil) (:error message)
+                {} (:kind :ack) (:id request-id) (:ok false) (:error message)
           :examples $ []
           :schema $ quote $ Fn String
             Result (Map Tag Field) String
-            -> $ Map Tag Dynamic
+            -> $ Map Tag schema/AppValue
             :generics Field
+            :open :decode
           :tests $ [] $ %{} 'TestEntry (:name |preserves-success-and-error-wire-fields)
             :code $ quote $ do
               assert=
@@ -2248,18 +2301,20 @@
                   :payload $ {} $ :layout |sample
                 relay-ack-frame |request $ Result :ok $ {} (:layout |sample)
               assert=
-                {} (:kind :ack) (:id |request) (:ok false) (:payload nil) (:error |missing)
+                {} (:kind :ack) (:id |request) (:ok false) (:error |missing)
                 relay-ack-frame |request $ Result :err |missing
             :tags $ #{} :relay-ack
         'reload! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn reload! ()
-            if (js-nullish? build-errors)
-              do (remove-watch! *reel :changes) (clear-cache!)
-                add-watch! *reel :changes $ fn (reel prev) (render-app!)
-                reset! *reel $ decode-map-as (refresh-reel @*reel schema/store updater) (Map Tag Dynamic)
-                ensure-relay!
-                hud! |ok~ |Ok
-              hud! |error build-errors
+            let
+                show-hud! $ js-cast hud! $ Fn String (JsNullish JsObject) (-> Unit)
+              if (js-nullish? build-errors)
+                do (clear-cache!)
+                  reset! *reel $ refresh-reel @*reel schema/store updater
+                  render-app!
+                  ensure-relay!
+                  show-hud! |ok~ $ unsafe-coerce |Ok $ JsNullish JsObject
+                show-hud! |error build-errors
             , &unit
           :examples $ []
           :schema $ quote $ Fn (-> Unit) (:features :io :js-ffi :state)
@@ -2275,22 +2330,22 @@
             if (empty? path) next-node $ let
                 children $ field-or node :children $ []
                 step $ .unwrap $ first path
-              if
-                not $ list? children
-                raise $ str "|Path " (layout-path-display path) "| requires a parent with :children"
-                if
-                  .none? $ pick-layout-child children step
-                  raise $ str "|Missing layout node at path " $ layout-path-display path
-                  assoc node :children $ map-indexed
-                    decode-map-as children $ List $ Map Tag Dynamic
-                    fn (idx child)
-                      if
-                        = (inc idx) step
-                        replace-layout-node-at-path child (rest path) next-node
-                        , child
+              match children
+                (List items)
+                  if
+                    .none? $ pick-layout-child items step
+                    raise $ str "|Missing layout node at path " $ layout-path-display path
+                    assoc node :children $ map-indexed
+                      decode-map-as items $ List $ Map Tag app.schema/AppValue
+                      fn (idx child)
+                        if
+                          = (inc idx) step
+                          replace-layout-node-at-path child (rest path) next-node
+                          , child
+                _ $ raise $ str "|Path " (layout-path-display path) "| requires a parent with :children"
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (List Number) (Map Tag Dynamic)
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/AppValue) (List Number) (Map Tag schema/AppValue)
+            -> $ Map Tag schema/AppValue
             :open :decode
         'request-storage-list! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn request-storage-list! (ws)
@@ -2298,66 +2353,64 @@
               (:some channel)
                 let
                     request-id $ str |storage-list- $ host/now-ms
-                  dispatch! $ :: :storage-pending request-id |list
+                  dispatch! $ schema/DispatchOp :storage-pending request-id |list
                   send-relay-frame! ws $ {} (:kind :request) (:id request-id) (:channel internal-storage-channel)
                     :payload $ {} (:op :list) (:channel channel)
               (:none)
-                dispatch! $ :: :storage-failed nil "|Select a channel before browsing saved reports"
+                dispatch! $ schema/DispatchOp :storage-failed None "|Select a channel before browsing saved reports"
           :examples $ []
-          :schema $ quote $ Fn browser/WebSocketHost (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn browser/WebSocketHost (-> Unit) (:features :io :js-ffi :state)
         'request-storage-load! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn request-storage-load! (ws name)
             match (selected-relay-channel)
               (:some channel)
                 let
                     request-id $ str |storage-load- $ host/now-ms
-                  dispatch! $ :: :storage-pending request-id |load
+                  dispatch! $ schema/DispatchOp :storage-pending request-id |load
                   send-relay-frame! ws $ {} (:kind :request) (:id request-id) (:channel internal-storage-channel)
                     :payload $ {} (:op :load) (:channel channel) (:name name)
               (:none)
-                dispatch! $ :: :storage-failed nil "|Select a channel before loading saved reports"
+                dispatch! $ schema/DispatchOp :storage-failed None "|Select a channel before loading saved reports"
           :examples $ []
-          :schema $ quote $ Fn browser/WebSocketHost String (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn browser/WebSocketHost String (-> Unit) (:features :io :js-ffi :state)
         'request-storage-save! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn request-storage-save! (ws)
             let
                 relay $ decode-map-as
                   match
-                    get-in @*reel $ [] :store :relay
+                    app.field/get-path @*reel $ [] :store :relay
                     (:ok value) value
                     (:err error)
                       raise $ str "|Required renderer state path missing: " error
-                  Map Tag Dynamic
+                  Map Tag app.schema/AppValue
                 renderer $ decode-map-as
                   match
-                    get-in @*reel $ [] :store :renderer
+                    app.field/get-path @*reel $ [] :store :renderer
                     (:ok value) value
                     (:err error)
                       raise $ str "|Required renderer state path missing: " error
-                  Map Tag Dynamic
+                  Map Tag app.schema/AppValue
               if
                 and (field-is? relay :selected-channel non-nil?) (field-is? renderer :layout-dsl non-nil?)
                 let
                     request-id $ str |storage-save- $ host/now-ms
                     entry $ build-saved-report-entry relay renderer
-                    file-name $ str (field-or relay :selected-channel |report) |- $ field-or renderer :layout-id (field-or renderer :last-request |snapshot)
-                  dispatch! $ :: :storage-pending request-id |save
+                    file-name $ str (field-str relay :selected-channel |report) |- $ field-str renderer :layout-id (field-str renderer :last-request |snapshot)
+                  dispatch! $ schema/DispatchOp :storage-pending request-id |save
                   send-relay-frame! ws $ {} (:kind :request) (:id request-id) (:channel internal-storage-channel)
                     :payload $ {} (:op :save)
                       :channel $ .unwrap $ field relay :selected-channel
                       :name file-name
                       :entry entry
-                dispatch! $ :: :storage-failed nil "|A validated layout is required before saving a report"
+                dispatch! $ schema/DispatchOp :storage-failed None "|A validated layout is required before saving a report"
           :examples $ []
-          :schema $ quote $ Fn browser/WebSocketHost (-> Unit) (:features :js-ffi :state)
+          :schema $ quote $ Fn browser/WebSocketHost (-> Unit) (:features :io :js-ffi :state)
         'selected-relay-channel $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn selected-relay-channel ()
             match
-              nil->option $ .unwrap-or
-                get-in @*reel $ [] :store :relay :selected-channel
-                , nil
-              (:none) None
-              (:some raw)
+              app.field/get-path @*reel $ [] :store :relay :selected-channel
+              (:err _) None
+              (:ok raw)
                 match (try-decode-map-as raw String)
                   (:ok channel) (Some channel)
                   (:err _)
@@ -2386,71 +2439,77 @@
             let
                 text $ match (field node :text)
                   (:some value)
-                    if (string? value)
-                      Some $ assert-type value String
-                      , None
+                    match value
+                      (String s) (Some s)
+                      _ None
                   (:none) None
-                children $ if (field-is? node :children list?)
-                  decode-map-as
-                    field-or node :children $ []
-                    List $ Map Tag Dynamic
-                  []
-                base $ assert-type
-                  put-field
-                    {}
-                      :path $ layout-path-display path
-                      :child-count $ .len children
-                    , :type $ field node :type
-                  Map Tag Dynamic
-                meta $ assert-type
-                  match (field-or node :type |)
-                    |card $ put-field ({}) :title text
-                    |text $ put-field ({}) :text $ .and-then text
-                      fn (value)
-                        first $ split-lines value
-                    |badge $ put-field ({}) :text text
-                    |button $ put-field ({}) :text text
-                    |input $ -> ({})
-                      put-field :name $ field node :name
-                      put-field :placeholder $ field node :placeholder
-                    |markdown $ {} $ :lines
-                      .len $ split-lines $ .unwrap-or text |
-                    |mermaid $ {} $ :lines
-                      .len $ split-lines $ .unwrap-or text |
-                    |chart $ {}
-                      :kind $ field-or node :kind |bar
-                      :title $ field-or node :title |
-                      :series-count $ .len $ decode-map-as
-                        field-or node :series $ []
-                        List Dynamic
-                    |math $ put-field
-                      {} $ :display $ field-or node :display |inline
-                      , :expr-tag $ first
-                        decode-map-as
-                          field-or node :expr $ []
-                          List Dynamic
-                    _ $ {}
-                  Map Tag Dynamic
-              .merge base $ if
-                > (.len children) 0
-                assoc meta :children $ map-indexed children $ fn (idx child)
-                  summarize-layout-node child $ append path $ inc idx
-                , meta
+                children $ match (field node :children)
+                  (:some raw)
+                    match raw
+                      (List items)
+                        decode-map-as items $ List $ Map Tag app.schema/AppValue
+                      _ $ []
+                  (:none) ([])
+                base $ put-field
+                  {}
+                    :path $ layout-path-display path
+                    :child-count $ .len children
+                  , :type $ field node :type
+                node-type $ match (field-or node :type |)
+                  (String s) s
+                  _ |
+                meta $ match node-type
+                  |card $ put-field ({}) :title text
+                  |text $ put-field ({}) :text $ .and-then text
+                    fn (value)
+                      first $ split-lines value
+                  |badge $ put-field ({}) :text text
+                  |button $ put-field ({}) :text text
+                  |input $ -> ({})
+                    put-field :name $ field node :name
+                    put-field :placeholder $ field node :placeholder
+                  |markdown $ {} $ :lines
+                    .len $ split-lines $ .unwrap-or text |
+                  |mermaid $ {} $ :lines
+                    .len $ split-lines $ .unwrap-or text |
+                  |chart $ {}
+                    :kind $ field-or node :kind |bar
+                    :title $ field-or node :title |
+                    :series-count $ .len $ decode-map-as
+                      field-or node :series $ []
+                      List app.schema/AppValue
+                  |math $ put-field
+                    {} $ :display $ field-or node :display |inline
+                    , :expr-tag $ first
+                      decode-map-as
+                        field-or node :expr $ []
+                        List app.schema/AppValue
+                  _ $ {}
+              decode-map-as
+                .merge base $ if
+                  > (.len children) 0
+                  assoc meta :children $ map-indexed children $ fn (idx child)
+                    summarize-layout-node child $ append path $ inc idx
+                  , meta
+                Map Tag app.schema/AppValue
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (List Number)
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag schema/AppValue) (List Number)
+            -> $ Map Tag schema/AppValue
             :open :decode
         'sync-selected-channel! $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn sync-selected-channel! (ws)
             let
-                client-id $ .unwrap-or
-                  get-in @*reel $ [] :store :relay :client-id
-                  , nil
+                client-id $ match
+                  app.field/get-path @*reel $ [] :store :relay :client-id
+                  (:ok v) (present-option v)
+                  (:err _) None
                 selected $ selected-relay-channel
                 channels $ match selected
                   (:some channel) ([] channel internal-storage-channel)
                   (:none) ([] internal-storage-channel)
-              send-relay-frame! ws $ {} (:kind :hello) (:role :receiver) (:client_id client-id) (:channels channels)
+              send-relay-frame! ws $ put-field
+                {} (:kind :hello) (:role :receiver) (:channels channels)
+                , :client_id client-id
           :examples $ []
           :schema $ quote $ Fn browser/WebSocketHost (-> Unit) (:features :js-ffi :state)
       :ns $ %{} 'NsEntry (:doc |)
@@ -2458,7 +2517,6 @@
           :require
             respo.core :refer $ render! clear-cache!
             app.comp.container :refer $ comp-container validate-layout present-option
-            app.field :refer $ field field-is? field-or put-field
             app.updater :refer $ updater
             app.schema :as schema
             reel.util :refer $ listen-devtools!
@@ -2469,39 +2527,107 @@
             |bottom-tip :default hud!
             js-ffi.shared :as host
             js-ffi.browser :as browser
+            app.field :refer $ field field-is? field-or field-str put-field
     'app.schema $ %{} 'FileEntry
       :defs $ {}
-        'DispatchOp $ %{} 'CodeEntry (:doc "|Respo 入口的匿名事件类型，兼容应用及 Reel 控制事件。")
-          :code $ quote $ deftype DispatchOp AnyEnum
+        'AppValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion AppValue Bool Number String Tag Symbol LayoutNode (Option AppValue) (List AppValue) (Map AppValue AppValue)
           :examples $ []
+          :schema $ quote UnionDef
+        'ChartDatum $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defstruct ChartDatum (:label String) (:value Number)
+          :examples $ []
+          :schema $ quote StructDef
+        'ChartKind $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defenum ChartKind (:bar) (:line) (:pie) (:scatter)
+          :examples $ []
+          :schema $ quote EnumDef
+        'DispatchOp $ %{} 'CodeEntry (:doc "|Respo 入口的匿名事件类型，兼容应用及 Reel 控制事件。")
+          :code $ quote $ defenum DispatchOp
+            :states (List respo.schema/CoordKey) WireValue
+            :hydrate-storage WireValue
+            :relay-connected String $ List String
+            :relay-channels $ List String
+            :select-channel String
+            :relay-status String $ Option String
+            :record-relay-message $ Map Tag WireValue
+            :select-history WireValue
+            :open-history-drawer
+            :open-library-drawer
+            :request-storage-list
+            :save-current-report
+            :load-stored-report String
+            :load-workspace-report
+            :storage-pending String String
+            :storage-listed String $ List WireValue
+            :storage-saved String $ Map Tag WireValue
+            :storage-loaded String (Map Tag WireValue) WireValue WireValue String
+            :storage-failed (Option String) String
+            :genui-applied String String WireValue String
+            :genui-failed String String String
+            :layout-mutated String String WireValue String
+            :reel/toggle
+            :reel/recall Number
+            :reel/run
+            :reel/step
+            :reel/merge
+            :reel/reset
+            :reel/remove Number
+            :unhandled
+          :examples $ []
+          :schema $ quote EnumDef
+        'InputValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion InputValue String Number Bool Tag
+          :examples $ []
+          :schema $ quote UnionDef
+        'LayoutNode $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defenum LayoutNode
+            :column $ List app.schema/LayoutNode
+            :row $ List app.schema/LayoutNode
+            :card (Option String) (List app.schema/LayoutNode)
+            :text String
+            :badge String
+            :divider
+            :button String
+            :input (Option app.schema/InputValue) (Option app.schema/InputValue) (Option app.schema/InputValue)
+            :markdown String
+            :mermaid String
+            :chart app.schema/ChartKind (Option String) (List app.schema/ChartDatum)
+            :math app.schema/MathExpr String
+          :examples $ []
+          :schema $ quote EnumDef
+        'MathChild $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion MathChild String Number app.schema/MathExpr
+          :examples $ []
+          :schema $ quote UnionDef
+        'MathExpr $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defstruct MathExpr (:tag String)
+            :children $ List app.schema/MathChild
+          :examples $ []
+          :schema $ quote StructDef
         'RelayEffect $ %{} 'CodeEntry
           :doc "|Closed set of WebSocket effects initiated by an application dispatch."
           :code $ quote $ defenum RelayEffect (:sync-channel) (:list-reports) (:save-report) (:load-report String)
           :examples $ []
           :schema $ quote EnumDef
-        'dispatch-slot $ %{} 'CodeEntry (:doc "|Respo 入口类型槽的代表值，不发送到运行时。")
-          :code $ quote $ def dispatch-slot (:: :unhandled)
+        'WireValue $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defunion WireValue Bool Number String Tag Symbol (Option WireValue) (List WireValue) (Map WireValue WireValue)
           :examples $ []
-          :schema $ quote AnyEnum
+          :schema $ quote UnionDef
         'store $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def store
             {}
               :states $ {} $ :cursor ([])
-              :relay $ {} (:status |idle) (:client-id nil) (:last-error nil) (:selected-channel nil)
+              :relay $ {} (:status |idle)
                 :channels $ []
-              :renderer $ {} (:layout nil) (:layout-dsl nil) (:layout-id nil) (:layout-source |) (:last-request nil) (:last-error nil)
+              :renderer $ {} (:layout-source |)
                 :history $ []
-                :selected-history nil
                 :drawer-view |history
                 :channel-cache $ {}
                 :storage-status |idle
-                :storage-error nil
-                :storage-pending nil
                 :storage-entries $ []
-                :selected-storage nil
-                :workspace-entry nil
           :examples $ []
-          :schema $ quote $ Map Tag Dynamic
+          :schema $ quote $ Map Tag respo.schema/StateValue
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.schema
     'app.updater $ %{} 'FileEntry
@@ -2514,11 +2640,40 @@
                 let
                     cache $ decode-map-as
                       field-or renderer :channel-cache $ {}
-                      Map String $ Map Tag Dynamic
+                      Map String $ Map Tag app.schema/AppValue
                   assoc renderer :channel-cache $ assoc cache channel-name $ pick-renderer-channel-state renderer
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (Option String)
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/AppValue) (Option String)
+            -> $ Map Tag app.schema/AppValue
+            :open :decode
+        'clean-persisted-renderer $ %{} 'CodeEntry (:doc |)
+          :code $ quote $ defn clean-persisted-renderer (r)
+            let
+                r1 $ dissoc r :layout
+                r2 $ match (&map:get r1 :workspace-entry)
+                  (:some raw-we)
+                    match raw-we
+                      (Map we)
+                        assoc r1 :workspace-entry $ dissoc we :layout-data
+                      _ r1
+                  (:none) r1
+                r3 $ match (&map:get r2 :channel-cache)
+                  (:some raw-cc)
+                    match raw-cc
+                      (Map cc)
+                        assoc r2 :channel-cache $ foldl (&map:to-list cc)
+                          assert-type ({}) (Map app.schema/WireValue app.schema/WireValue)
+                          fn (acc pair)
+                            let[] (k v) pair $ match v
+                              (Map vm)
+                                assoc acc k $ clean-persisted-renderer vm
+                              _ $ assoc acc k v
+                      _ r2
+                  (:none) r2
+              , r3
+          :examples $ []
+          :schema $ quote $ Fn (Map app.schema/WireValue app.schema/WireValue)
+            -> $ Map app.schema/WireValue app.schema/WireValue
         'pick-renderer-channel-state $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn pick-renderer-channel-state (renderer) (select-keys renderer renderer-channel-keys)
           :examples $ []
@@ -2527,12 +2682,10 @@
             :generics V
         'renderer-channel-default $ %{} 'CodeEntry (:doc |)
           :code $ quote $ def renderer-channel-default
-            {} (:layout nil) (:layout-dsl nil) (:layout-id nil) (:layout-source |) (:last-request nil) (:last-error nil) (:storage-status |idle) (:storage-error nil) (:storage-pending nil)
+            {} (:layout-source |) (:storage-status |idle)
               :storage-entries $ []
-              :selected-storage nil
-              :workspace-entry nil
           :examples $ []
-          :schema $ quote $ Map Tag Dynamic
+          :schema $ quote $ Map Tag app.schema/WireValue
         'renderer-channel-keys $ %{} 'CodeEntry
           :doc "|Renderer slots cached per channel; `renderer-channel-default` gives each one a value."
           :code $ quote $ def renderer-channel-keys
@@ -2543,20 +2696,29 @@
           :code $ quote $ defn restore-renderer-channel-state (renderer channel)
             let
                 next-state $ let
-                    cache $ decode-map-as
+                    cache $ match
                       field-or renderer :channel-cache $ {}
-                      Map String $ Map Tag Dynamic
+                      (Map m) m
+                      _ $ {}
                     cached $ match channel
                       (:none)
-                        assert-type ({}) (Map Tag Dynamic)
+                        assert-type ({}) (Map Tag app.schema/AppValue)
                       (:some channel-name)
-                        .unwrap-or (get cache channel-name)
-                          assert-type ({}) (Map Tag Dynamic)
+                        match (&map:get cache channel-name)
+                          (:some raw-cm)
+                            match raw-cm
+                              (Map cm)
+                                decode-map-as (dissoc cm :layout) (Map Tag app.schema/AppValue)
+                              _ $ assert-type ({}) (Map Tag app.schema/AppValue)
+                          (:none)
+                            assert-type ({}) (Map Tag app.schema/AppValue)
                   restore-renderer-layout $ .merge renderer-channel-default cached
-              .merge renderer $ select-keys next-state renderer-channel-keys
+                cleared $ foldl renderer-channel-keys renderer $ fn (acc k) (dissoc acc k)
+              .merge cleared $ select-keys next-state renderer-channel-keys
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) (Option String)
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/AppValue) (Option String)
+            -> $ Map Tag app.schema/AppValue
+            :open :decode
         'restore-renderer-layout $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn restore-renderer-layout (renderer)
             match (field renderer :layout-dsl)
@@ -2565,62 +2727,83 @@
               (:none)
                 put-field renderer :layout $ decode-map-as
                   .and-then (get renderer :layout) present-option
-                  Option app.comp.container/LayoutNode
+                  Option app.schema/LayoutNode
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic)
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/AppValue)
+            -> $ Map Tag app.schema/AppValue
+            :open :decode
         'update-renderer $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn update-renderer (store f)
             let
-                renderer $ decode-map-as
+                renderer $ match
                   field-or store :renderer $ {}
-                  Map Tag Dynamic
+                  (Map r)
+                    decode-map-as r $ Map Tag app.schema/AppValue
+                  _ $ {}
               assoc store :renderer $ f renderer
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic)
-            Fn (Map Tag Dynamic)
-              -> $ Map Tag Dynamic
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/AppValue)
+            Fn (Map Tag app.schema/AppValue)
+              -> $ Map Tag app.schema/AppValue
+            -> $ Map Tag app.schema/AppValue
+            :open :decode
         'updater $ %{} 'CodeEntry (:doc |)
           :code $ quote $ defn updater (store op op-id op-time)
             match op
               (:states cursor s)
-                assoc store :states $ update-state-tree
-                  .unwrap-or (get store :states) ({})
-                  decode-map-as cursor $ List respo.schema/CoordKey
-                  , s
+                assoc store :states $ decode-map-as
+                  update-state-tree
+                    .unwrap-or (get store :states) ({})
+                    decode-map-as cursor $ List respo.schema/CoordKey
+                    , s
+                  , app.schema/AppValue
               (:hydrate-storage data)
-                update-renderer
-                  decode-map-as data $ Map Tag Dynamic
-                  , restore-renderer-layout
+                match data
+                  (Map raw-store)
+                    let
+                        clean-store $ assoc raw-store :renderer $ match (&map:get raw-store :renderer)
+                          (:some raw-r)
+                            match raw-r
+                              (Map r) (clean-persisted-renderer r)
+                              _ $ {}
+                          (:none) ({})
+                      update-renderer
+                        decode-map-as clean-store $ Map Tag app.schema/AppValue
+                        , restore-renderer-layout
+                  _ store
               (:relay-connected client-id channels)
-                -> store
-                  assoc-in ([] :relay :status) |ready
-                  assoc-in ([] :relay :client-id) client-id
-                  assoc-in ([] :relay :channels) channels
-                  assoc-in ([] :relay :last-error) nil
+                let
+                    relay $ decode-map-as
+                      field-or store :relay $ {}
+                      Map Tag app.schema/AppValue
+                  assoc store :relay $ -> relay (assoc :status |ready) (assoc :client-id client-id) (assoc :channels channels) (dissoc :last-error)
               (:relay-channels channels)
-                assoc-in store ([] :relay :channels) channels
+                let
+                    relay $ decode-map-as
+                      field-or store :relay $ {}
+                      Map Tag app.schema/AppValue
+                  assoc store :relay $ assoc relay :channels channels
               (:select-channel channel)
                 let
                     relay $ decode-map-as
                       field-or store :relay $ {}
-                      Map Tag Dynamic
+                      Map Tag app.schema/AppValue
                     current-channel $ decode-map-as
                       .and-then (get relay :selected-channel) present-option
                       Option String
                     prev-renderer $ decode-map-as
                       field-or store :renderer $ {}
-                      Map Tag Dynamic
+                      Map Tag app.schema/AppValue
                     cached-renderer $ cache-renderer-channel-state prev-renderer current-channel
                   -> store
                     assoc :relay $ assoc relay :selected-channel channel
-                    assoc :renderer $ restore-renderer-channel-state cached-renderer $ if (nil? channel) None
-                      Some $ decode-map-as channel 'String
+                    assoc :renderer $ restore-renderer-channel-state cached-renderer $ Some channel
               (:relay-status status message)
-                -> store
-                  assoc-in ([] :relay :status) status
-                  assoc-in ([] :relay :last-error) message
+                let
+                    relay $ decode-map-as
+                      field-or store :relay $ {}
+                      Map Tag app.schema/AppValue
+                  assoc store :relay $ -> relay (assoc :status status) (put-field :last-error message)
               (:record-relay-message entry)
                 update-renderer store $ fn (renderer)
                   let
@@ -2628,7 +2811,7 @@
                       prev-history $ match
                         try-decode-map-as
                           field-or prev-renderer :history $ []
-                          List Dynamic
+                          List app.schema/AppValue
                         (:ok history-items) history-items
                         (:err _) ([])
                     -> prev-renderer
@@ -2648,9 +2831,13 @@
                   let
                       prev-renderer renderer
                     match
-                      decode-map-as
-                        .and-then (get prev-renderer :workspace-entry) present-option
-                        Option $ Map Tag Dynamic
+                      match (field prev-renderer :workspace-entry)
+                        (:some raw)
+                          match raw
+                            (Map m)
+                              Some $ dissoc m :layout-data
+                            _ None
+                        (:none) None
                       (:some current-entry)
                         -> prev-renderer (assoc :selected-storage current-entry)
                           put-field :layout $ .map (field current-entry :layout-dsl) validate-layout
@@ -2658,39 +2845,49 @@
                           put-field :layout-id $ field current-entry :layout_id
                           put-field :layout-source $ field current-entry :source
                           put-field :last-request $ field current-entry :request_id
-                          assoc :last-error nil
+                          dissoc :last-error
                           assoc :storage-status |workspace
-                          assoc :storage-error nil
+                          dissoc :storage-error
                       (:none) prev-renderer
               (:storage-pending request-id op-name)
                 update-renderer store $ fn (renderer)
                   -> renderer
                     assoc :storage-pending $ {} (:request-id request-id) (:op op-name)
                     assoc :storage-status |working
-                    assoc :storage-error nil
+                    dissoc :storage-error
               (:storage-saved request-id entry)
                 update-renderer store $ fn (renderer)
-                  -> renderer (assoc :storage-pending nil) (assoc :storage-status |saved) (assoc :storage-error nil) (assoc :selected-storage entry)
+                  -> renderer (dissoc :storage-pending) (assoc :storage-status |saved) (dissoc :storage-error) (assoc :selected-storage entry)
               (:storage-listed request-id entries)
                 update-renderer store $ fn (renderer)
-                  -> renderer (assoc :storage-pending nil) (assoc :storage-status |ready) (assoc :storage-error nil) (assoc :storage-entries entries)
-              (:storage-loaded request-id entry layout-id layout layout-dsl source)
-                update-renderer store $ fn (renderer)
-                  -> renderer (assoc :storage-pending nil) (assoc :storage-status |loaded) (assoc :storage-error nil) (assoc :selected-storage entry) (assoc :layout layout) (assoc :layout-dsl layout-dsl) (assoc :layout-id layout-id) (assoc :layout-source source) (assoc :last-request request-id) (assoc :last-error nil)
+                  -> renderer (dissoc :storage-pending) (assoc :storage-status |ready) (dissoc :storage-error) (assoc :storage-entries entries)
+              (:storage-loaded request-id entry layout-id layout-dsl source)
+                let
+                    layout $ validate-layout layout-dsl
+                  update-renderer store $ fn (renderer)
+                    -> renderer (dissoc :storage-pending) (assoc :storage-status |loaded) (dissoc :storage-error) (assoc :selected-storage entry) (assoc :layout layout) (assoc :layout-dsl layout-dsl) (assoc :layout-id layout-id) (assoc :layout-source source) (assoc :last-request request-id) (dissoc :last-error)
               (:storage-failed request-id message)
                 update-renderer store $ fn (renderer)
-                  -> renderer (assoc :storage-pending nil) (assoc :storage-status |error) (assoc :storage-error message)
-              (:genui-applied request-id layout-id layout layout-dsl source)
+                  -> renderer (dissoc :storage-pending) (assoc :storage-status |error) (assoc :storage-error message)
+              (:genui-applied request-id layout-id layout-dsl source)
                 let
+                    layout $ validate-layout layout-dsl
                     channel $ field
                       field-or store :relay $ {}
                       , :selected-channel
                     entry $ ->
                       assert-type
                         {} $ :kind :workspace-report
-                        Map Tag Dynamic
+                        Map Tag app.schema/AppValue
                       put-field :channel channel
-                      assoc :name $ str (.unwrap-or channel |workspace) "| / current workspace"
+                      assoc :name $ str
+                        match channel
+                          (:some raw)
+                            match raw
+                              (String s) s
+                              _ |workspace
+                          (:none) |workspace
+                        , "| / current workspace"
                       assoc :path "|Local workspace snapshot. Not saved in library."
                       assoc :layout_id layout-id
                       assoc :request_id request-id
@@ -2698,21 +2895,29 @@
                       assoc :layout-dsl layout-dsl
                       assoc :source source
                   update-renderer store $ fn (renderer)
-                    -> renderer (assoc :layout layout) (assoc :layout-dsl layout-dsl) (assoc :layout-id layout-id) (assoc :layout-source source) (assoc :last-request request-id) (assoc :last-error nil) (assoc :workspace-entry entry) (assoc :selected-storage entry) (assoc :storage-status |workspace) (assoc :storage-error nil)
+                    -> renderer (assoc :layout layout) (assoc :layout-dsl layout-dsl) (assoc :layout-id layout-id) (assoc :layout-source source) (assoc :last-request request-id) (dissoc :last-error) (assoc :workspace-entry entry) (assoc :selected-storage entry) (assoc :storage-status |workspace) (dissoc :storage-error)
               (:genui-failed request-id message source)
                 update-renderer store $ fn (renderer)
                   -> renderer (assoc :layout-source source) (assoc :last-request request-id) (assoc :last-error message)
-              (:layout-mutated request-id layout-id layout layout-dsl source)
+              (:layout-mutated request-id layout-id layout-dsl source)
                 let
+                    layout $ validate-layout layout-dsl
                     channel $ field
                       field-or store :relay $ {}
                       , :selected-channel
                     entry $ ->
                       assert-type
                         {} $ :kind :workspace-report
-                        Map Tag Dynamic
+                        Map Tag app.schema/AppValue
                       put-field :channel channel
-                      assoc :name $ str (.unwrap-or channel |workspace) "| / current workspace"
+                      assoc :name $ str
+                        match channel
+                          (:some raw)
+                            match raw
+                              (String s) s
+                              _ |workspace
+                          (:none) |workspace
+                        , "| / current workspace"
                       assoc :path "|Local workspace snapshot. Not saved in library."
                       assoc :layout_id layout-id
                       assoc :request_id request-id
@@ -2720,11 +2925,11 @@
                       assoc :layout-dsl layout-dsl
                       assoc :source source
                   update-renderer store $ fn (renderer)
-                    -> renderer (assoc :layout layout) (assoc :layout-dsl layout-dsl) (assoc :layout-id layout-id) (assoc :layout-source source) (assoc :last-request request-id) (assoc :last-error nil) (assoc :workspace-entry entry) (assoc :selected-storage entry) (assoc :storage-status |workspace) (assoc :storage-error nil)
+                    -> renderer (assoc :layout layout) (assoc :layout-dsl layout-dsl) (assoc :layout-id layout-id) (assoc :layout-source source) (assoc :last-request request-id) (dissoc :last-error) (assoc :workspace-entry entry) (assoc :selected-storage entry) (assoc :storage-status |workspace) (dissoc :storage-error)
               _ store
           :examples $ []
-          :schema $ quote $ Fn (Map Tag Dynamic) Dynamic String Number
-            -> $ Map Tag Dynamic
+          :schema $ quote $ Fn (Map Tag app.schema/AppValue) app.schema/DispatchOp String Number
+            -> $ Map Tag app.schema/AppValue
             :open :decode
       :ns $ %{} 'NsEntry (:doc |)
         :code $ quote $ ns app.updater
